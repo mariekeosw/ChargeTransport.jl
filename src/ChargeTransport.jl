@@ -71,7 +71,7 @@ export OhmicContactModelType, OhmicContactDirichlet, OhmicContactRobin
 export ModelType, Transient, Stationary
 
 export FluxApproximationType
-export ScharfetterGummel, ExcessChemicalPotential, DiffusionEnhanced, DiffusionEnhancedModifiedDrift, GeneralizedSG
+export ScharfetterGummel, ExcessChemicalPotential, DiffusionEnhanced, DiffusionEnhancedNew, DiffusionEnhancedModifiedDrift, GeneralizedSG
 export ScharfetterGummelGraded, ExcessChemicalPotentialGraded
 export ExcessChemicalPotentialDiffusive, ConcentrationGradient, DensityProduct
 

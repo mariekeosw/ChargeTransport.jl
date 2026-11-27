@@ -407,59 +407,7 @@ function reaction!(f, u, node, data)
     return nothing
 end
 
-function StimulatedRecombination(u, node, data)
-
-    params = data.params
-    paramsoptical = data.paramsoptical
-    ireg = node.region
-    (; k_B, q, Planck_constant) = data.constants
-
-    # indices (∈ IN) of electron and hole quasi Fermi potentials used by user (passed through recombination)
-    iphin = data.bulkRecombination.iphin
-    iphip = data.bulkRecombination.iphip
-
-    # based on user index and regularity of solution quantities or integers are used and depicted here
-    iphin = data.chargeCarrierList[iphin]
-    iphip = data.chargeCarrierList[iphip]
-    ipsi = data.index_psi
-
-    n = get_density!(u, node, data, iphin)
-    p = get_density!(u, node, data, iphip)
-
-    hbar = Planck_constant / (2 * pi)
-    c0 = 299_792_458
-    k0 = 2 * pi / paramsoptical.laserWavelength
-    ω0 = k0 * c0
-    kBT = k_B * params.temperature
-
-    Ec = get_BEE!(iphin, node, data)
-    Ev = get_BEE!(iphip, node, data)
-
-    n0 = paramsoptical.refractiveIndex_0[ireg]
-    nd = paramsoptical.refractiveIndex_d[ireg]
-    γn = paramsoptical.refractiveIndex_γ[ireg]
-
-    g0 = paramsoptical.gain_0[ireg]
-
-    eValue = paramsoptical.eigenvalues[1]
-    beta = sqrt(-eValue)
-    eVector = paramsoptical.eigenvectors[node.index, 1]
-
-    power = paramsoptical.power
-    expTerm1 = exp((-q * u[iphin] - Ec + q * u[ipsi]) / kBT)
-    expTerm2 = exp((Ev + q * u[iphip] - q * u[ipsi]) / kBT)
-    expTerm3 = exp(((-q * (u[iphin] - u[iphip])) - (hbar * ω0)) / kBT) - 1
-    gainDenominator = (1 + expTerm1) * (1 + expTerm2)
-    gain = (g0 / gainDenominator) * expTerm3
-
-    refractive = n0 - (nd * ((n + p) / 2))^γn
-    RstimValue = ((refractive * gain) / (hbar * ω0)) * power * (((abs.(eVector)) .^ 2) / (real(beta) / k0))
-
-    return RstimValue
-
-end
-
-
+# Recombination for free electron and holes
 function addRecombination!(f, u, node, data)
 
     params = data.params
@@ -501,7 +449,7 @@ function addRecombination!(f, u, node, data)
     return nothing
 end
 
-# analog for the quantum carriers - Achtung hard-coded
+# Recombination for bounded electrons and holes
 function addRecombinationQuantumCarriers!(f, u, node, data)
 
     params = data.params
@@ -524,7 +472,7 @@ function addRecombinationQuantumCarriers!(f, u, node, data)
     taup = params.recombinationSRHLifetime[iphip, ireg]
     p0 = params.recombinationSRHTrapDensity[iphip, ireg]
 
-    exponentialTerm = exp((q * u[3] - q * u[4]) / (k_B * data.params.temperature)) # iphibn = 3, iphibp = 4, not yet part of ChargeTransport, thus hard-coded for now
+    exponentialTerm = exp((q * u[iphin] - q * u[iphip]) / (k_B * data.params.temperature)) # iphibn = 3, iphibp = 4, not yet part of ChargeTransport, thus hard-coded for now
     excessDensTerm = n * p * (1.0 - exponentialTerm)
 
     # calculate recombination kernel. If user adjusted Auger, radiative or SRH recombination,
@@ -536,75 +484,50 @@ function addRecombinationQuantumCarriers!(f, u, node, data)
 
     ###########################################################
     ####       right-hand side of continuity equations     ####
-    ####       for φ_n and φ_p (bipolar reaction)          ####
+    ####       for φ_bn and φ_bp (bipolar reaction)        ####
     ###########################################################
-    f[3] = q * params.chargeNumbers[3] * kernel * excessDensTerm # iphibn = 3, iphibp = 4, not yet part of ChargeTransport, thus hard-coded for now
-    f[4] = q * params.chargeNumbers[4] * kernel * excessDensTerm # iphibn = 3, iphibp = 4, not yet part of ChargeTransport, thus hard-coded for now
+    # if quantum carriers are present
+    for iicc in data.quantumCarrierList
+        icc = iicc.quantumCarrier # species number chosen by user: 3,4
+        icc = data.chargeCarrierList[icc] # find correct index within chargeCarrierList (Array{QType, 1}): 3,4
+        f[icc] = q * params.chargeNumbers[icc] * kernel * excessDensTerm
+    end
+
     return nothing
 end
 
-# capture of free carriers into the QW (escape is the negative part), hard-coded 1↔3, 2↔4 like the rest
+# capture of free carriers into the QW (escape is the negative part)
+# free ↔ bound pairing via equal charge number (e.g. 1↔3, 2↔4)
 function addCaptureEscapeQuantumCarriers!(f, u, node, data)
 
     (; q, k_B) = data.constants
-    kT = k_B * data.params.temperature
-
-    iphin = data.bulkRecombination.iphin
-    iphip = data.bulkRecombination.iphip
-    zn = data.params.chargeNumbers[iphin]
-    zp = data.params.chargeNumbers[iphip]
-
-    n = get_density!(u, node, data, data.chargeCarrierList[iphin])
-    p = get_density!(u, node, data, data.chargeCarrierList[iphip])
-
-    τ_cap_n = 1.0e-12  # s, capture time (later: data.params field)
-    τ_cap_p = 1.0e-12
-
-    # > 0: free → bound (capture), < 0: bound → free (escape); zero if φ_free == φ_bound
-    Scap_n = n / τ_cap_n * (1.0 - exp(zn * q * (u[3] - u[iphin]) / kT))
-    Scap_p = p / τ_cap_p * (1.0 - exp(zp * q * (u[4] - u[iphip]) / kT))
-
-    # same sign convention as addRecombination!: q * z * R removes carriers
-    # the sign seems to be flipped, but I am just using the VoronoiFVM convention: \nabla j + r(u) = 0
-    f[iphin] += q * zn * Scap_n   # free electrons lost, zn = -1
-    f[3] -= q * zn * Scap_n   # bounded electrons gained, zn = -1
-    f[iphip] += q * zp * Scap_p   # free holes gain, zp = 1
-    f[4] -= q * zp * Scap_p   # bounded holes lost, zp = 1
-    return nothing
-end
-
-function addStimulatedRecombination!(f, u, node, data, ::Type{LaserModelOff})
-    return nothing
-end
-
-function addStimulatedRecombination!(f, u, node, data, ::Type{LaserModelOn})
-
     params = data.params
-    q = data.constants.q
+    T = params.temperature
 
-    # indices (∈ IN) of electron and hole quasi Fermi potentials used by user (passed through recombination)
-    iphin = data.bulkRecombination.iphin
-    iphip = data.bulkRecombination.iphip
+    τ_cap = 1.0e-12  # s, capture time (later: data.params field)
 
-    # calculate stimulatedRecombination
-    stimulatedRecombination = StimulatedRecombination(u, node, data)
+    for iicc in data.quantumCarrierList                 # bounded electrons and holes
 
-    f[iphin] = f[iphin] + q * params.chargeNumbers[iphin] * stimulatedRecombination
-    f[iphip] = f[iphip] + q * params.chargeNumbers[iphip] * stimulatedRecombination
+        #node.region ∈ iicc.regions || continue          # only where the quantum carrier exists, is double
+        iqc = data.chargeCarrierList[iicc.quantumCarrier]   # 3,4
 
-    return nothing
-end
+        for icc in data.electricCarrierList             # free electrons and holes
+            icc = data.chargeCarrierList[icc]           # 1,2
+            params.chargeNumbers[icc] == params.chargeNumbers[iqc] || continue  # partner?
 
-function addGeneration!(f, u, node, data)
+            z = params.chargeNumbers[icc]
+            n = get_density!(u, node, data, icc)        # free carrier density
 
-    generationTerm = generation(data, node, data.generationModel)
+            # > 0: free → bound (capture), < 0: bound → free (escape); zero if φ_free == φ_bound
+            Scap = n / τ_cap * (1.0 - exp(z * q * (u[iqc] - u[icc]) / (k_B * T)))
 
-    for icc in data.electricCarrierList
-        icc = data.chargeCarrierList[icc] # based on user index and regularity of solution quantities or integers are used and depicted here
-        f[icc] = f[icc] - data.constants.q * data.params.chargeNumbers[icc] * generationTerm
+            # VoronoiFVM convention ∇⋅j + r(u) = 0, reason for sign convention
+            f[icc] += q * z * Scap   # free carriers lost
+            f[iqc] -= q * z * Scap   # bound carriers gained
+        end
     end
 
-    return
+    return nothing
 end
 
 #---------------------------------------------------------------------------------------
@@ -616,18 +539,36 @@ function poisson_reaction!(f, u, node, data)
 
         (; k_B, q) = data.constants
         params = data.params
+        T = params.temperature
 
         for icc in data.electricCarrierList
             icc = data.chargeCarrierList[icc]
             get_DOS!(icc, node, data) # density of states
             get_BEE!(icc, node, data) # band edge energies
 
-            # φ = 0 in equilibrium, u[1] = ψ (index_psi would be 3 in the full system)
-            eta = params.chargeNumbers[icc] / (k_B * params.temperature) * (data.tempBEE1[icc] - q * u[1])
+            eta = params.chargeNumbers[icc] / (k_B * T) * (data.tempBEE1[icc] - q * u[1])
             ncc = data.tempDOS1[icc] * data.F[icc](eta)
 
+            # φ = 0 in equilibrium, u[1] = ψ (index_psi would be 3 in the full system)
             f[1] = f[1] - params.chargeNumbers[icc] * params.doping[icc, node.region]
             f[1] = f[1] + params.chargeNumbers[icc] * ncc
+        end
+
+        for iicc in data.quantumCarrierList # ∈ Array{IonicCarrier, 1}
+            # add quantum carriers only in defined regions (otherwise get NaN error)
+            if node.region ∈ iicc.regions
+                icc = iicc.quantumCarrier           # species number chosen by user
+                icc = data.chargeCarrierList[icc] # find correct index within chargeCarrierList (Array{QType, 1})
+                get_DOS!(icc, node, data) # density of states
+                get_BEE!(icc, node, data) # band edge energies
+
+                eta = params.chargeNumbers[icc] / (k_B * T) * (data.tempBEE1[icc] - q * u[1])
+                ncc = data.tempDOS1[icc] * data.F[icc](eta)
+
+                # φ = 0 in equilibrium, u[1] = ψ (index_psi would be 3 in the full system)
+                f[1] = f[1] - params.chargeNumbers[icc] * params.doping[icc, node.region] # subtract doping
+                f[1] = f[1] + params.chargeNumbers[icc] * ncc # add charge carrier
+            end
         end
 
         f[1] = -q * f[1]
@@ -690,22 +631,13 @@ function RHSContinuityEquations!(f, u, node, data)
     # dependent on user information concerning recombination
     if data.bulkRecombination.bulk_recomb
         addRecombination!(f, u, node, data) # free electrons and holes
-        if any(node.region ∈ iicc.regions for iicc in data.quantumCarrierList)
-            addRecombinationQuantumCarriers!(f, u, node, data) # bounded electrons and holes
-            addCaptureEscapeQuantumCarriers!(f, u, node, data) # free ↔ bounded
+        if any(node.region ∈ iicc.regions for iicc in data.quantumCarrierList) # only in quantum regions
+            addRecombinationQuantumCarriers!(f, u, node, data) # recombination rate: bounded electrons and holes
+            addCaptureEscapeQuantumCarriers!(f, u, node, data) # capture-escape rate: free ↔ bounded
         end
     end
 
-    # add/ substract qS_n/ qS_p, but S not yet implemented
-    # dependent on user information concerning trap dynamics
-    #addTrapCaptureEscape!(f, u, node, data)
-    # dependent on user information concerning laser model
-    #addStimulatedRecombination!(f, u, node, data, data.laserModel)
-    # dependent on user information concerncing generation
-    #addGeneration!(f, u, node, data)
-
     return nothing
-
 end
 
 
@@ -1123,6 +1055,51 @@ function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{DiffusionEnhanced})
     if abs(etal - etak) < 1.0e-12 # TODO 1.0e-5?? regularization idea coming from Pietra-Jüngel scheme, second order taylor exp?
         gk = exp(etak) / data.F[icc](etak) # arithmetischen mean etal, etak; F/F'(\eta)
         gl = exp(etal) / data.F[icc](etal)
+        g = 0.5 * (gk + gl)
+    else
+        g = (etal - etak) / (log(data.F[icc](etal)) - log(data.F[icc](etak)))
+    end
+
+    j0 = (k_B * params.temperature / q) * params.mobility[icc, ireg] * g
+
+    bp, bm = fbernoulli_pm(params.chargeNumbers[icc] * (dpsi * q - bandEdgeDiff) / (k_B * params.temperature * g))
+    ncck, nccl = get_density!(u, edge, data, icc)
+
+    f[icc] = - params.chargeNumbers[icc] * q * j0 * (bm * nccl - bp * ncck)
+
+    return
+
+end
+
+# The diffusion enhanced scheme by Bessemoulin-Chatard. Currently, the Pietra-Jüngel scheme
+# is used for the regularization of the removable singularity. This also works for
+# space-dependent band-edge energy, but not for space-dependent effective DOS.
+function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{DiffusionEnhancedNew})
+
+    params = data.params
+    paramsnodal = data.paramsnodal
+
+    icc = data.chargeCarrierList[icc]
+    ipsi = data.index_psi
+    nodek = edge.node[1]   # left node
+    nodel = edge.node[2]   # right node
+    ireg = edge.region
+    (; k_B, q) = data.constants
+
+
+    dpsi = u[ipsi, 2] - u[ipsi, 1]
+    bandEdgeDiff = paramsnodal.bandEdgeEnergy[icc, nodel] - paramsnodal.bandEdgeEnergy[icc, nodek]
+
+    etak, etal = etaFunction!(u, edge, data, icc) # calls etaFunction!(u, edge::VoronoiFVM.Edge, data, icc)
+
+    if abs(etal - etak) < 1.0e-5
+        # calculate derivatives using ForwardDiff
+        dFk = ForwardDiff.derivative(data.F[icc], etak)
+        dFl = ForwardDiff.derivative(data.F[icc], etal)
+
+        # arithmetic mean regularization
+        gk = data.F[icc](etak) / dFk
+        gl = data.F[icc](etal) / dFl
         g = 0.5 * (gk + gl)
     else
         g = (etal - etak) / (log(data.F[icc](etal)) - log(data.F[icc](etak)))

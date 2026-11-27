@@ -171,6 +171,7 @@ vol. 121, pp. 637–670, 2012.
 """
 abstract type DiffusionEnhanced end
 
+abstract type DiffusionEnhancedNew end
 
 abstract type DiffusionEnhancedModifiedDrift end
 
@@ -191,7 +192,7 @@ Possible types of flux discretization schemes.
 """
 const FluxApproximationType = Union{
     Type{ScharfetterGummel}, Type{ExcessChemicalPotential},
-    Type{DiffusionEnhanced}, Type{DiffusionEnhancedModifiedDrift}, Type{GeneralizedSG},
+    Type{DiffusionEnhanced}, Type{DiffusionEnhancedNew}, Type{DiffusionEnhancedModifiedDrift}, Type{GeneralizedSG},
     Type{ScharfetterGummelGraded}, Type{ExcessChemicalPotentialGraded},
 }
 

@@ -77,6 +77,16 @@ function FermiDiracOneHalfTeSCA(x::Real)
     end
 end
 
+"""
+$(TYPEDSIGNATURES)
+
+The Fermi-Dirac function if order 0
+
+"""
+function FermiDiracZero(x::Real)
+    return log(1 + exp(x))
+end
+
 
 """
 $(TYPEDSIGNATURES)

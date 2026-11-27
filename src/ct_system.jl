@@ -130,7 +130,6 @@ This struct along with all information necessary will be stored in an Array quan
 $(TYPEDFIELDS)
 
 """
-
 mutable struct QuantumCarrier
 
     """
@@ -183,7 +182,7 @@ function enable_quantum_carrier!(data; quantumCarrier::Int64, regions::Array{Int
     enableQuantum.regions = regions
 
     # for now I choosed FermiDiracOneHalfBednarczyk
-    # we would need to somehow add F0 statistics here
+    # we would need to somehow add F0 statistics here, TODO: Add F0
     data.F[quantumCarrier] = FermiDiracOneHalfBednarczyk
 
     push!(data.quantumCarrierList, enableQuantum)
@@ -1926,18 +1925,38 @@ function rhs_poisson_region(ctsys, ireg, ψ)
     data = ctsys.fvmsys.physics.data
     (; k_B, q) = data.constants
     params = data.params
-
-    iphin = data.bulkRecombination.iphin # integer index of φ_n for doping
-    iphip = data.bulkRecombination.iphip # integer index of φ_p for doping
-
     T = params.temperature
-    Ec = params.bandEdgeEnergy[iphin, ireg]
-    Ev = params.bandEdgeEnergy[iphip, ireg]
-    Nc = params.densityOfStates[iphin, ireg]
-    Nv = params.densityOfStates[iphip, ireg]
-    C = params.doping[iphin, ireg] - params.doping[iphip, ireg]   # N_D - N_A
 
-    return q * (Nv * data.F[iphip]((Ev - q * ψ) / (k_B * T)) - Nc * data.F[iphin]((q * ψ - Ec) / (k_B * T)) + C) # TODO: here we need to add the quantum carriers also
+    # initialize rhs
+    rhs = 0.0
+
+    # free electrons and holes
+    for icc in data.electricCarrierList
+        icc = data.chargeCarrierList[icc] # 1,2
+        eta = params.chargeNumbers[icc] / (k_B * T) * (params.bandEdgeEnergy[icc, ireg] - q * ψ)  # compute eta without quasi Fermi potentials
+
+        rhs = rhs - params.chargeNumbers[icc] * (params.doping[icc, ireg])  # subtract doping
+        rhs = rhs + params.chargeNumbers[icc] * params.densityOfStates[icc, ireg] * data.F[icc](eta)  # add charge carrier
+    end
+
+    # if quantum carriers are present
+    for iicc in data.quantumCarrierList
+        # add quantum carriers only in defined regions
+        if ireg ∈ iicc.regions
+            icc = iicc.quantumCarrier # species number chosen by user: 3,4
+            icc = data.chargeCarrierList[icc] # find correct index within chargeCarrierList (Array{QType, 1}): 3,4
+
+            eta = params.chargeNumbers[icc] / (k_B * T) * (params.bandEdgeEnergy[icc, ireg] - q * ψ)  # compute eta without quasi Fermi potentials
+
+            rhs = rhs - params.chargeNumbers[icc] * (params.doping[icc, ireg])  # subtract doping
+            rhs = rhs + params.chargeNumbers[icc] * params.densityOfStates[icc, ireg] * data.F[icc](eta)  # add charge carrier
+        end
+    end
+
+    # multiply everything with elementary charge
+    rhs = - q * rhs
+
+    return rhs
 end
 
 ###########################################################
