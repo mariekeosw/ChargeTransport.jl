@@ -1261,6 +1261,12 @@ mutable struct System
     """
     fvmsys::VoronoiFVM.AbstractSystem
 
+    """
+    Keyword arguments used for building fvmsys (e.g. unknown_storage, assembly),
+    reused for the Poisson-only system in the alternative equilibrium solve.
+    """
+    kwargs::Any
+
     ###############################################################
     System() = new()
 
@@ -1287,6 +1293,9 @@ function System(grid, data; kwargs...)
 
     # At this point, we choose a system based on usual integer indexing or quantity indexing.
     ctsys = build_system(grid, data, data.qFModel; kwargs...)
+
+    # store the keyword arguments for systems built later from ctsys (e.g. poisson_system)
+    ctsys.kwargs = kwargs
 
     return ctsys
 
@@ -1463,7 +1472,7 @@ $(TYPEDSIGNATURES)
 System constructor for the poisson system. This system is used within the alternative base implementation of equilibrium_solve, where poissonOnly = true.
 
 """
-function poisson_system(ctsys; kwargs...)
+function poisson_system(ctsys)
 
     grid = ctsys.fvmsys.grid
     data = ctsys.fvmsys.physics.data
@@ -1473,7 +1482,7 @@ function poisson_system(ctsys; kwargs...)
         flux = poisson_flux!, reaction = poisson_reaction!, breaction = poisson_breaction!,
         data = data,
         species = [1],
-        kwargs...
+        ctsys.kwargs...
     )
 
     return sys
