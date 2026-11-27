@@ -1092,23 +1092,31 @@ function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{DiffusionEnhancedNew})
 
     etak, etal = etaFunction!(u, edge, data, icc) # calls etaFunction!(u, edge::VoronoiFVM.Edge, data, icc)
 
+    # evaluate statistics function once per node
+    Fk = data.F[icc](etak)
+    Fl = data.F[icc](etal)
+
     if abs(etal - etak) < 1.0e-5
         # calculate derivatives using ForwardDiff
         dFk = ForwardDiff.derivative(data.F[icc], etak)
         dFl = ForwardDiff.derivative(data.F[icc], etal)
 
         # arithmetic mean regularization
-        gk = data.F[icc](etak) / dFk
-        gl = data.F[icc](etal) / dFl
+        gk = Fk / dFk
+        gl = Fl / dFl
         g = 0.5 * (gk + gl)
     else
-        g = (etal - etak) / (log(data.F[icc](etal)) - log(data.F[icc](etak)))
+        g = (etal - etak) / log(Fl / Fk) # saves one log evaluation
     end
 
     j0 = (k_B * params.temperature / q) * params.mobility[icc, ireg] * g
 
     bp, bm = fbernoulli_pm(params.chargeNumbers[icc] * (dpsi * q - bandEdgeDiff) / (k_B * params.temperature * g))
-    ncck, nccl = get_density!(u, edge, data, icc)
+
+    # densities from the already evaluated statistics function  - saves one eta and F evaluation
+    get_DOS!(icc, edge, data)
+    ncck = data.tempDOS1[icc] * Fk
+    nccl = data.tempDOS2[icc] * Fl
 
     f[icc] = - params.chargeNumbers[icc] * q * j0 * (bm * nccl - bp * ncck)
 
