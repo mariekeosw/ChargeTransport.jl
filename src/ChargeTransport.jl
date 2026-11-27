@@ -50,9 +50,11 @@ export tiny_penalty_value
 ##################################################################
 
 include("ct_distributions.jl")
+include("ct_fermidirac_macleod.jl")
 
-export Boltzmann, Blakemore, FermiDiracMinusOne, FermiDiracOneHalfBednarczyk, GaussFermiPaasch, GaussFermiSimpson13, FermiDiracZero
-export FermiDiracOneHalfTeSCA
+export Boltzmann, Blakemore, FermiDiracMinusOne, FermiDiracOneHalfBednarczyk, FermiDiracOneHalfTeSCA, GaussFermiPaasch, GaussFermiSimpson13, FermiDiracZero
+export FermiDiracMinusOneHalfMacLeod, FermiDiracOneHalfMacLeod, FermiDiracThreeHalvesMacLeod, FermiDiracFiveHalvesMacLeod
+
 ##################################################################
 
 include("ct_datatypes.jl")

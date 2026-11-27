@@ -12,6 +12,8 @@ const TrapFunctionSet = Union{
 const StandardFuncSet = Union{
     typeof(Boltzmann), typeof(Blakemore), typeof(FermiDiracMinusOne),
     typeof(FermiDiracOneHalfBednarczyk), typeof(FermiDiracOneHalfTeSCA), typeof(FermiDiracZero),
+    typeof(FermiDiracMinusOneHalfMacLeod), typeof(FermiDiracOneHalfMacLeod),
+    typeof(FermiDiracThreeHalvesMacLeod), typeof(FermiDiracFiveHalvesMacLeod),
     TrapFunctionSet,
 }
 ##########################################################

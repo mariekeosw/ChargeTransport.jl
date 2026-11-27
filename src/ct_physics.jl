@@ -1098,8 +1098,11 @@ function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{DiffusionEnhancedNew})
 
     if abs(etal - etak) < 1.0e-5
         # calculate derivatives using ForwardDiff
-        dFk = ForwardDiff.derivative(data.F[icc], etak)
-        dFl = ForwardDiff.derivative(data.F[icc], etal)
+        #dFk = ForwardDiff.derivative(data.F[icc], etak)
+        #dFl = ForwardDiff.derivative(data.F[icc], etal)
+        # derivatives F'(eta): ForwardDiff by default, F_{k-1} for the MacLeod Fermi-Dirac integrals
+        dFk = derivativeStatistics(data.F[icc], etak)
+        dFl = derivativeStatistics(data.F[icc], etal)
 
         # arithmetic mean regularization
         gk = Fk / dFk
