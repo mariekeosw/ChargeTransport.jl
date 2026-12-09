@@ -85,7 +85,9 @@ The Fermi-Dirac function if order 0
 """
 function FermiDiracZero(x::Real)
     if (x < -20)
-        return Boltzmann(x)
+        return exp(x)
+    elseif (x > 33)
+        return x
     else
         return log(1 + exp(x))
     end

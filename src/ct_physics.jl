@@ -407,7 +407,7 @@ function reaction!(f, u, node, data)
     return nothing
 end
 
-# Recombination for free electron and holes
+# Recombination for free electrons and holes
 function addRecombination!(f, u, node, data)
 
     params = data.params
@@ -456,29 +456,34 @@ function addRecombinationQuantumCarriers!(f, u, node, data)
     ireg = node.region
     (; q, k_B) = data.constants
 
-    # indices (∈ IN) of electron and hole quasi Fermi potentials used by user (passed through recombination)
-    iphin = data.bulkRecombination.iphin # because we use dummy values for now, we just use the values from the free electrons and holes
-    iphip = data.bulkRecombination.iphip
+    # if quantum carriers are present
+    for iicc in data.quantumCarrierList
+        icc = iicc.quantumCarrier # species number chosen by user: 3,4
 
-    # based on user index and regularity of solution quantities or integers are used and depicted here
-    iphin = data.chargeCarrierList[iphin] # free electrons
-    iphip = data.chargeCarrierList[iphip] # free holes
+        if params.chargeNumbers[icc] == -1          # bounded electrons
+            iphibn = data.chargeCarrierList[icc]
+        elseif params.chargeNumbers[icc] == 1
+            iphibp = data.chargeCarrierList[icc]    # bounded holes
+        else
+            error("Charge number of quantum carrier must be either -1 or 1.")
+        end
+    end
 
-    n = get_density!(u, node, data, iphin)
-    p = get_density!(u, node, data, iphip)
+    n = get_density!(u, node, data, iphibn)
+    p = get_density!(u, node, data, iphibp)
 
-    taun = params.recombinationSRHLifetime[iphin, ireg]
-    n0 = params.recombinationSRHTrapDensity[iphin, ireg]
-    taup = params.recombinationSRHLifetime[iphip, ireg]
-    p0 = params.recombinationSRHTrapDensity[iphip, ireg]
+    taun = params.recombinationSRHLifetime[iphibn, ireg]
+    n0 = params.recombinationSRHTrapDensity[iphibn, ireg]
+    taup = params.recombinationSRHLifetime[iphibp, ireg]
+    p0 = params.recombinationSRHTrapDensity[iphibp, ireg]
 
-    exponentialTerm = exp((q * u[iphin] - q * u[iphip]) / (k_B * data.params.temperature)) # iphibn = 3, iphibp = 4, not yet part of ChargeTransport, thus hard-coded for now
+    exponentialTerm = exp((q * u[iphibn] - q * u[iphibp]) / (k_B * data.params.temperature)) # iphibn = 3, iphibp = 4, not yet part of ChargeTransport, thus hard-coded for now
     excessDensTerm = n * p * (1.0 - exponentialTerm)
 
     # calculate recombination kernel. If user adjusted Auger, radiative or SRH recombination,
     # they are set to 0. Hence, adding them here, has no influence since we simply add by 0.0.
     kernelRad = params.recombinationRadiative[ireg]
-    kernelAuger = (params.recombinationAuger[iphin, ireg] * n + params.recombinationAuger[iphip, ireg] * p)
+    kernelAuger = (params.recombinationAuger[iphibn, ireg] * n + params.recombinationAuger[iphibp, ireg] * p)
     kernelSRH = params.prefactor_SRH / (taup * (n + n0) + taun * (p + p0))
     kernel = kernelRad + kernelAuger + kernelSRH
 
@@ -486,12 +491,8 @@ function addRecombinationQuantumCarriers!(f, u, node, data)
     ####       right-hand side of continuity equations     ####
     ####       for φ_bn and φ_bp (bipolar reaction)        ####
     ###########################################################
-    # if quantum carriers are present
-    for iicc in data.quantumCarrierList
-        icc = iicc.quantumCarrier # species number chosen by user: 3,4
-        icc = data.chargeCarrierList[icc] # find correct index within chargeCarrierList (Array{QType, 1}): 3,4
-        f[icc] = q * params.chargeNumbers[icc] * kernel * excessDensTerm
-    end
+    f[iphibn] = q * params.chargeNumbers[iphibn] * kernel * excessDensTerm
+    f[iphibp] = q * params.chargeNumbers[iphibp] * kernel * excessDensTerm
 
     return nothing
 end
@@ -554,7 +555,7 @@ function poisson_reaction!(f, u, node, data)
             f[1] = f[1] + params.chargeNumbers[icc] * ncc
         end
 
-        for iicc in data.quantumCarrierList # ∈ Array{IonicCarrier, 1}
+        for iicc in data.quantumCarrierList # ∈ Array{QuantumCarrier, 1}
             # add quantum carriers only in defined regions (otherwise get NaN error)
             if node.region ∈ iicc.regions
                 icc = iicc.quantumCarrier           # species number chosen by user
@@ -607,12 +608,10 @@ function RHSPoisson!(f, u, node, data, ipsi)
     for iicc in data.quantumCarrierList
         # add quantum carriers only in defined regions
         if node.region ∈ iicc.regions
+            icc = iicc.quantumCarrier
 
-            icc = iicc.quantumCarrier # [3,4]
-            icc = data.chargeCarrierList[icc] # all carriers, in our case [1,2,3,4]
             ncc = get_density!(u, node, data, icc)
 
-            f[ipsi] = f[ipsi] - data.params.chargeNumbers[icc] * (data.params.doping[icc, node.region])  # subtract doping
             f[ipsi] = f[ipsi] + data.params.chargeNumbers[icc] * ncc   # add charge carrier
         end
     end
@@ -631,10 +630,12 @@ function RHSContinuityEquations!(f, u, node, data)
     # dependent on user information concerning recombination
     if data.bulkRecombination.bulk_recomb
         addRecombination!(f, u, node, data) # free electrons and holes
-        if any(node.region ∈ iicc.regions for iicc in data.quantumCarrierList) # only in quantum regions
-            addRecombinationQuantumCarriers!(f, u, node, data) # recombination rate: bounded electrons and holes
-            addCaptureEscapeQuantumCarriers!(f, u, node, data) # capture-escape rate: free ↔ bounded
-        end
+        # addRecombinationQuantumCarriers! belongs here too, once you re-enable it
+    end
+
+    # capture-escape free ↔ bound, independent of the recombination switches
+    if any(node.region ∈ iicc.regions for iicc in data.quantumCarrierList)
+        addCaptureEscapeQuantumCarriers!(f, u, node, data)
     end
 
     return nothing

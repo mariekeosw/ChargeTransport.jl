@@ -43,11 +43,6 @@ mutable struct BulkRecombination
     """
     bulk_recomb_SRH::SRHModelType
 
-    """
-    DataType for present trap state in bulk.
-    """
-    bulk_recomb_trap::TrapModelType
-
     BulkRecombination() = new()
 
 end
@@ -63,7 +58,6 @@ function set_bulk_recombination(;
         bulk_recomb_Auger = true,
         bulk_recomb_radiative = true,
         bulk_recomb_SRH = true,
-        bulk_recomb_trap = NoTrap
     )
 
     bulkRecombination = BulkRecombination()
@@ -81,7 +75,6 @@ function set_bulk_recombination(;
     else
         bulkRecombination.bulk_recomb_SRH = SRHOff
     end
-    bulkRecombination.bulk_recomb_trap = bulk_recomb_trap
 
     return bulkRecombination
 
@@ -90,35 +83,6 @@ end
 
 ###########################################################
 ###########################################################
-
-
-"""
-$(TYPEDEF)
-
-A struct holding all information necessary on the ionic charge carriers which are
-the index of the charge carrier and the respective region in which they are defined.
-This struct along with all information necessary will be stored in an Array ionicCarrierList.
-Note that it is possible to use ions as well as ion vacancies.
-
-$(TYPEDFIELDS)
-
-"""
-
-mutable struct IonicCarrier
-
-    """
-    Index for data construction of ionic charge carrier
-    """
-    ionicCarrier::Int64
-
-    """
-    Corresponding regions where the ionic charge carrier is assumed to be present.
-    """
-    regions::Array{Int64, 1}
-
-    IonicCarrier() = new()
-
-end
 
 """
 $(TYPEDEF)
@@ -149,28 +113,6 @@ end
 """
 $(SIGNATURES)
 
-This method takes the user information concerning present ionic charge carriers,
-builds a struct of Type IonicCarrier and add this struct to the ionicCarrierList.
-"""
-function enable_ionic_carrier!(data; ionicCarrier::Int64, regions::Array{Int64, 1})
-
-    enableIons = IonicCarrier()
-
-    enableIons.ionicCarrier = ionicCarrier
-    enableIons.regions = regions
-
-    # set by default for the ionic carrier the Fermi Dirac integral of order -1 as statistics function
-    data.F[ionicCarrier] = FermiDiracMinusOne
-
-    push!(data.ionicCarrierList, enableIons)
-
-    return
-
-end
-
-"""
-$(SIGNATURES)
-
 This method takes the user information concerning present quantum charge carriers,
 builds a struct of Type QuantumCarrier and add this struct to the quantumCarrierList.
 """
@@ -181,16 +123,14 @@ function enable_quantum_carrier!(data; quantumCarrier::Int64, regions::Array{Int
     enableQuantum.quantumCarrier = quantumCarrier
     enableQuantum.regions = regions
 
-    # for now I choosed FermiDiracOneHalfBednarczyk
-    # we would need to somehow add F0 statistics here, TODO: Add F0
-    data.F[quantumCarrier] = FermiDiracOneHalfBednarczyk
+    # set by default for the quantum carriers the Fermi Dirac integral of order 0 as statistics function
+    #data.F[quantumCarrier] = FermiDiracZero
 
     push!(data.quantumCarrierList, enableQuantum)
 
     return
 
 end
-
 
 ###########################################################
 ###########################################################
@@ -966,17 +906,10 @@ mutable struct Data{
     """
     chargeCarrierList::Array{QType, 1}
 
-
     """
     This list stores all electric carrier indices, i.e. the one of electrons and holes.
     """
     electricCarrierList::Array{Int64, 1}
-
-    """
-    This list contains all defined ionic carriers as a struct of Type IonicCarrier with
-    all needed information on the ionic carriers (can be either ions or ion vacancies).
-    """
-    ionicCarrierList::Array{IonicCarrier, 1}
 
     """
     This list contains all defined quantum carriers as a struct of Type QuantumCarrier with
@@ -1190,7 +1123,6 @@ function Data(
     data.isContinuous = Bool[true for ii in 1:numberOfCarriers]
     data.chargeCarrierList = QType[ii  for ii in 1:numberOfCarriers]
     data.electricCarrierList = Int64[ii for ii in 1:2]                       # electrons and holes
-    data.ionicCarrierList = IonicCarrier[]
     data.quantumCarrierList = QuantumCarrier[]
     data.index_psi = numberOfCarriers + 1
     data.barrierLoweringInfo = BarrierLoweringSpecies()
@@ -1701,6 +1633,7 @@ function _equilibrium_solve_poisson!(ctsys; control, psi0Values, verbose)
     # Extend the solution to the full 3N system
     sol = VoronoiFVM.unknowns(ctsys.fvmsys, inival = 0.0)   # φn = φp = 0, if quantum species are active also φbn = φbp = 0
     sol[ipsi, :] .= eqsol[1, :]
+    sol.history = VoronoiFVM.history(eqsol) # keep solver history (timing) of the Poisson solve, otherwise lost here
     #---------------------------------------------------------------------------------------
 
     # calculate equilibrium densities (especially needed for Schottky boundary conditions)
@@ -1952,12 +1885,11 @@ function rhs_poisson_region(ctsys, ireg, ψ)
     for iicc in data.quantumCarrierList
         # add quantum carriers only in defined regions
         if ireg ∈ iicc.regions
-            icc = iicc.quantumCarrier # species number chosen by user: 3,4
-            icc = data.chargeCarrierList[icc] # find correct index within chargeCarrierList (Array{QType, 1}): 3,4
+            icc = iicc.quantumCarrier #data.quantumCarrierList[icc]
 
             eta = params.chargeNumbers[icc] / (k_B * T) * (params.bandEdgeEnergy[icc, ireg] - q * ψ)  # compute eta without quasi Fermi potentials
 
-            rhs = rhs - params.chargeNumbers[icc] * (params.doping[icc, ireg])  # subtract doping
+            #rhs = rhs - params.chargeNumbers[icc] * (params.doping[icc, ireg])  # subtract doping
             rhs = rhs + params.chargeNumbers[icc] * params.densityOfStates[icc, ireg] * data.F[icc](eta)  # add charge carrier
         end
     end
