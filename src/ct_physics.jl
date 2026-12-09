@@ -456,7 +456,11 @@ function addRecombinationQuantumCarriers!(f, u, node, data)
     ireg = node.region
     (; q, k_B) = data.constants
 
-    # if quantum carriers are present
+    # Declare outside the loop: variables first assigned inside a for loop are
+    # local to it and would not be visible afterwards.
+    iphibn = 0
+    iphibp = 0
+
     for iicc in data.quantumCarrierList
         icc = iicc.quantumCarrier # species number chosen by user: 3,4
 
