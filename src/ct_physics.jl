@@ -630,7 +630,7 @@ function RHSContinuityEquations!(f, u, node, data)
     # dependent on user information concerning recombination
     if data.bulkRecombination.bulk_recomb
         addRecombination!(f, u, node, data) # free electrons and holes
-        # addRecombinationQuantumCarriers! belongs here too, once you re-enable it
+        addRecombinationQuantumCarriers!(f, u, node, data) # bounded electrons and holes
     end
 
     # capture-escape free ↔ bound, independent of the recombination switches
@@ -1072,9 +1072,27 @@ function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{DiffusionEnhanced})
 
 end
 
-# The diffusion enhanced scheme by Bessemoulin-Chatard. Currently, the Pietra-Jüngel scheme
-# is used for the regularization of the removable singularity. This also works for
-# space-dependent band-edge energy, but not for space-dependent effective DOS.
+
+"""
+$(TYPEDSIGNATURES)
+Diffusion-enhanced Scharfetter-Gummel scheme by Bessemoulin-Chatard. It computes the flux of carrier ``\\alpha``
+along the edge from node ``k`` to node ``l``:
+
+``j_{\\alpha;k,l} = - z_\\alpha q \\mu_\\alpha U_T \\, g_{\\alpha;k,l} \\big( n_{\\alpha,l} B(-z_\\alpha \\frac{q(\\psi_l - \\psi_k)}{k_B T \\, g_{\\alpha;k,l}}) - n_{\\alpha,k} B(z_\\alpha \\frac{q(\\psi_l - \\psi_k)}{k_B T \\, g_{\\alpha;k,l}}) \\big)``,
+
+where ``n_{\\alpha,k} = N_{\\alpha,k} \\mathcal{F}_\\alpha(\\eta_{\\alpha;k})``, ``U_T = k_B T / q``, ``B(x) = x / (e^x - 1)``.
+
+The diffusion enhancement is
+
+``g_{\\alpha;k,l} = \\frac{\\eta_{\\alpha;l} - \\eta_{\\alpha;k}}{\\log \\mathcal{F}_\\alpha(\\eta_{\\alpha;l}) - \\log \\mathcal{F}_\\alpha(\\eta_{\\alpha;k})}``.
+
+For ``|\\eta_{\\alpha;l} - \\eta_{\\alpha;k}| < 10^{-5}``, the removable singularity is regularized with the an arithmetic mean approach
+
+``g_{\\alpha;k,l} = \\frac{1}{2} \\Big( \\frac{\\mathcal{F}_\\alpha(\\eta_{\\alpha;k})}{\\mathcal{F}_\\alpha'(\\eta_{\\alpha;k})} + \\frac{\\mathcal{F}_\\alpha(\\eta_{\\alpha;l})}{\\mathcal{F}_\\alpha'(\\eta_{\\alpha;l})} \\Big)``.
+
+This works for a space-dependent band-edge energy, but not for a space-dependent effective DOS.
+The factor ``1/h_{k,l}`` is not included here; VoronoiFVM applies it through the edge factor.
+"""
 function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{DiffusionEnhancedNew})
 
     params = data.params
@@ -1098,9 +1116,6 @@ function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{DiffusionEnhancedNew})
     Fl = data.F[icc](etal)
 
     if abs(etal - etak) < 1.0e-5
-        # calculate derivatives using ForwardDiff
-        #dFk = ForwardDiff.derivative(data.F[icc], etak)
-        #dFl = ForwardDiff.derivative(data.F[icc], etal)
         # derivatives F'(eta): ForwardDiff by default, F_{k-1} for the MacLeod Fermi-Dirac integrals
         dFk = derivativeStatistics(data.F[icc], etak)
         dFl = derivativeStatistics(data.F[icc], etal)
