@@ -8,7 +8,7 @@ Defining locally the effective DOS for interior nodes (analogously for boundary 
 """
 function get_DOS!(icc::QType, node::VoronoiFVM.Node, data)
 
-    data.tempDOS1[icc] = data.params.densityOfStates[icc, node.region] + data.paramsnodal.densityOfStates[icc, node.index]
+    data.tempDOS1[icc] = data.params.densityOfStates[icc, node.region]
 
     return
 
@@ -17,7 +17,7 @@ end
 # Defining locally the effective DOS for boundary nodes.
 function get_DOS!(icc::QType, bnode::VoronoiFVM.BNode, data)
 
-    data.tempDOS1[icc] = data.params.bDensityOfStates[icc, bnode.region] + data.paramsnodal.densityOfStates[icc, bnode.index]
+    data.tempDOS1[icc] = data.params.bDensityOfStates[icc, bnode.region]
 
     return
 
@@ -26,8 +26,8 @@ end
 # Defining locally the effective DOS for edges.
 function get_DOS!(icc::QType, edge::VoronoiFVM.Edge, data)
 
-    data.tempDOS1[icc] = data.params.densityOfStates[icc, edge.region] + data.paramsnodal.densityOfStates[icc, edge.node[1]]
-    data.tempDOS2[icc] = data.params.densityOfStates[icc, edge.region] + data.paramsnodal.densityOfStates[icc, edge.node[2]]
+    data.tempDOS1[icc] = data.params.densityOfStates[icc, edge.region]
+    data.tempDOS2[icc] = data.params.densityOfStates[icc, edge.region]
 
     return
 end
@@ -35,10 +35,9 @@ end
 # Calculate the DOS on a given interior region.
 function get_DOS(icc::QType, ireg::Int, ctsys)
 
-    grid = ctsys.fvmsys.grid
     data = ctsys.fvmsys.physics.data
 
-    return data.params.densityOfStates[icc, ireg] .+ view(data.paramsnodal.densityOfStates[icc, :], subgrid(grid, [ireg])) # view nodal dependent DOS on respective grid
+    return data.params.densityOfStates[icc, ireg]
 end
 
 ##########################################################
@@ -51,14 +50,14 @@ Defining locally the band-edge energy for interior nodes (analogously for bounda
 """
 function get_BEE!(icc::QType, node::VoronoiFVM.Node, data)
 
-    return data.tempBEE1[icc] = data.params.bandEdgeEnergy[icc, node.region] + data.paramsnodal.bandEdgeEnergy[icc, node.index]
+    return data.tempBEE1[icc] = data.params.bandEdgeEnergy[icc, node.region]
 
 end
 
 # Defining locally the band-edge energy for boundary nodes.
 function get_BEE!(icc::QType, bnode::VoronoiFVM.BNode, data)
 
-    data.tempBEE1[icc] = data.params.bBandEdgeEnergy[icc, bnode.region] + data.paramsnodal.bandEdgeEnergy[icc, bnode.index]
+    data.tempBEE1[icc] = data.params.bBandEdgeEnergy[icc, bnode.region]
 
     return
 
@@ -67,8 +66,8 @@ end
 # Defining locally the band-edge energy for edges.
 function get_BEE!(icc::QType, edge::VoronoiFVM.Edge, data)
 
-    data.tempBEE1[icc] = data.params.bandEdgeEnergy[icc, edge.region] + data.paramsnodal.bandEdgeEnergy[icc, edge.node[1]]
-    data.tempBEE2[icc] = data.params.bandEdgeEnergy[icc, edge.region] + data.paramsnodal.bandEdgeEnergy[icc, edge.node[2]]
+    data.tempBEE1[icc] = data.params.bandEdgeEnergy[icc, edge.region]
+    data.tempBEE2[icc] = data.params.bandEdgeEnergy[icc, edge.region]
 
     return
 
@@ -77,10 +76,9 @@ end
 # Calculate the band-edge energy on a given interior region.
 function get_BEE(icc::QType, ireg::Int, ctsys)
 
-    grid = ctsys.fvmsys.grid
     data = ctsys.fvmsys.physics.data
 
-    return data.params.bandEdgeEnergy[icc, ireg] .+ view(data.paramsnodal.bandEdgeEnergy[icc, :], subgrid(grid, [ireg]))
+    return data.params.bandEdgeEnergy[icc, ireg]
 
 end
 ##########################################################
@@ -371,14 +369,9 @@ bstorage!(f, u, bnode, data) = bstorage!(f, u, bnode, data, data.modelType)
 
 bstorage!(f, u, bnode, data, ::Type{Stationary}) = emptyFunction()
 
-bstorage!(f, u, bnode, data, ::Type{Transient}) = bstorage!(f, u, bnode, data, data.boundaryType[bnode.region])
-
-
 bstorage!(f, u, bnode, data, ::Type{InterfaceNone}) = emptyFunction()
 
-bstorage!(f, u, bnode, data, ::Type{InterfaceRecombination}) = emptyFunction()
-
-# No bstorage! is used, if an ohmic and schottky contact model is chosen.
+# No bstorage! is used, if an ohmic contact model is chosen.
 bstorage!(f, u, bnode, data, ::OuterBoundaryModelType) = emptyFunction()
 
 ##########################################################
@@ -449,47 +442,41 @@ function addRecombination!(f, u, node, data)
     return nothing
 end
 
-# Recombination for bounded electrons and holes
+# Recombination for bounded electrons and holes (only called, if set_qw_recombination was used)
 function addRecombinationQuantumCarriers!(f, u, node, data)
 
     params = data.params
     ireg = node.region
     (; q, k_B) = data.constants
 
-    # Declare outside the loop: variables first assigned inside a for loop are
-    # local to it and would not be visible afterwards.
-    iphibn = 0
-    iphibp = 0
-
-    for iicc in data.quantumCarrierList
-        icc = iicc.quantumCarrier # species number chosen by user: 3,4
-
-        if params.chargeNumbers[icc] == -1          # bounded electrons
-            iphibn = data.chargeCarrierList[icc]
-        elseif params.chargeNumbers[icc] == 1
-            iphibp = data.chargeCarrierList[icc]    # bounded holes
-        else
-            error("Charge number of quantum carrier must be either -1 or 1.")
-        end
-    end
+    # indices (∈ IN) of bounded electron and hole quasi Fermi potentials used by user
+    iphibn = data.chargeCarrierList[data.quantumWellRecombination.iphibn] # bounded electrons
+    iphibp = data.chargeCarrierList[data.quantumWellRecombination.iphibp] # bounded holes
 
     n = get_density!(u, node, data, iphibn)
     p = get_density!(u, node, data, iphibp)
 
-    taun = params.recombinationSRHLifetime[iphibn, ireg]
-    n0 = params.recombinationSRHTrapDensity[iphibn, ireg]
-    taup = params.recombinationSRHLifetime[iphibp, ireg]
-    p0 = params.recombinationSRHTrapDensity[iphibp, ireg]
-
-    exponentialTerm = exp((q * u[iphibn] - q * u[iphibp]) / (k_B * data.params.temperature)) # iphibn = 3, iphibp = 4, not yet part of ChargeTransport, thus hard-coded for now
+    exponentialTerm = exp((q * u[iphibn] - q * u[iphibp]) / (k_B * data.params.temperature))
     excessDensTerm = n * p * (1.0 - exponentialTerm)
 
-    # calculate recombination kernel. If user adjusted Auger, radiative or SRH recombination,
-    # they are set to 0. Hence, adding them here, has no influence since we simply add by 0.0.
-    kernelRad = params.recombinationRadiative[ireg]
-    kernelAuger = (params.recombinationAuger[iphibn, ireg] * n + params.recombinationAuger[iphibp, ireg] * p)
-    kernelSRH = params.prefactor_SRH / (taup * (n + n0) + taun * (p + p0))
-    kernel = kernelRad + kernelAuger + kernelSRH
+    # each recombination process is only evaluated, if the user switched it on
+    kernel = 0.0
+
+    if data.quantumWellRecombination.qw_recomb_radiative
+        kernel += params.recombinationRadiative[ireg]
+    end
+
+    if data.quantumWellRecombination.qw_recomb_Auger
+        kernel += params.recombinationAuger[iphibn, ireg] * n + params.recombinationAuger[iphibp, ireg] * p
+    end
+
+    if data.quantumWellRecombination.qw_recomb_SRH == SRHStationary
+        taun = params.recombinationSRHLifetime[iphibn, ireg]
+        n0 = params.recombinationSRHTrapDensity[iphibn, ireg]
+        taup = params.recombinationSRHLifetime[iphibp, ireg]
+        p0 = params.recombinationSRHTrapDensity[iphibp, ireg]
+        kernel += params.prefactor_SRH / (taup * (n + n0) + taun * (p + p0))
+    end
 
     ###########################################################
     ####       right-hand side of continuity equations     ####
@@ -634,7 +621,11 @@ function RHSContinuityEquations!(f, u, node, data)
     # dependent on user information concerning recombination
     if data.bulkRecombination.bulk_recomb
         addRecombination!(f, u, node, data) # free electrons and holes
-        addRecombinationQuantumCarriers!(f, u, node, data) # bounded electrons and holes
+    end
+
+    # bounded electrons and holes, only if explicitly enabled by set_qw_recombination
+    if data.quantumWellRecombination.qw_recomb
+        addRecombinationQuantumCarriers!(f, u, node, data)
     end
 
     # capture-escape free ↔ bound, independent of the recombination switches
@@ -694,62 +685,12 @@ end
 
 """
 $(TYPEDSIGNATURES)
-Master storage! function. This is the function which enters VoronoiFVM and hands over
-a storage term, if we consider transient problem.
+Master storage! function. This is the function which enters VoronoiFVM. Only stationary
+problems are supported, hence no storage term is passed.
 """
 storage!(f, u, node, data) = storage!(f, u, node, data, data.modelType)
 
 storage!(f, u, node, data, ::Type{Stationary}) = emptyFunction()
-
-
-storage!(f, u, node, data, ::Type{Transient}) = storage!(f, u, node, data, data.calculationType)
-
-"""
-$(TYPEDSIGNATURES)
-The storage term for time-dependent problems.
-Currently, for the time-dependent current densities the implicit Euler scheme is used.
-Hence, we have
-``f[n_\\alpha] =  z_\\alpha  q ∂_t n_\\alpha``
-and for the electrostatic potential
-``f[ψ] = 0``.
-"""
-function storage!(f, u, node, data, ::Type{OutOfEquilibrium})
-
-    params = data.params
-    ipsi = data.index_psi
-    q = data.constants.q
-
-    for icc in data.electricCarrierList       # Array{Int64, 1}
-
-        icc = data.chargeCarrierList[icc] # get correct index in chargeCarrierList
-        ncc = get_density!(u, node, data, icc)
-        f[icc] = q * params.chargeNumbers[icc] * ncc
-
-    end
-
-    for iicc in data.ionicCarrierList # ∈ Array{IonicCarrier, 1}
-        # Here we do not need to check, if carrier is present in a specific region.
-        # This is directly handled by VoronoiFVM.
-        icc = iicc.ionicCarrier           # species number chosen by user
-        icc = data.chargeCarrierList[icc] # find correct index within chargeCarrierList (Array{QType, 1})
-
-        ncc = get_density!(u, node, data, icc)
-        f[icc] = q * params.chargeNumbers[icc] * ncc
-    end
-    for iicc in data.trapCarrierList
-        icc = iicc.trapCarrier            # species number chosen by user
-        icc = data.chargeCarrierList[icc] # find correct index within chargeCarrierList (Array{QType, 1})
-
-        ncc = get_density!(u, node, data, icc)
-        f[icc] = q * params.chargeNumbers[icc] * ncc
-    end
-
-    f[ipsi] = 0.0
-
-    return
-
-end
-
 
 function DensityProduct(f, u, node, data)
 
@@ -781,7 +722,6 @@ flux!(f, u, edge, data) = flux!(f, u, edge, data, data.calculationType)
 function displacementFlux!(f, u, edge, data, ipsi = data.index_psi)
 
     params = data.params
-    paramsnodal = data.paramsnodal
 
     #ipsi = data.index_psi moved, now function argument, so it is usable for poisson equilibrium
     nodel = edge.node[2]   # left node
@@ -790,13 +730,8 @@ function displacementFlux!(f, u, edge, data, ipsi = data.index_psi)
 
     dpsi = u[ipsi, 2] - u[ipsi, 1]
 
-    dielConst = params.dielectricConstant[ireg] + (paramsnodal.dielectricConstant[nodel] + paramsnodal.dielectricConstant[nodek]) / 2
+    dielConst = params.dielectricConstant[ireg]
     f[ipsi] = - dielConst * dpsi
-
-    if data.barrierLoweringInfo.BarrierLoweringOn == BarrierLoweringOn # additional Poisson in case of Barrier Lowering
-        ipsiStandard = data.barrierLoweringInfo.ipsiStandard
-        f[ipsiStandard] = - dielConst * (u[ipsiStandard, 2] - u[ipsiStandard, 1])
-    end
 
     return
 
@@ -857,7 +792,6 @@ end
 function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{ScharfetterGummel})
 
     params = data.params
-    paramsnodal = data.paramsnodal
 
     icc = data.chargeCarrierList[icc]
     ipsi = data.index_psi
@@ -869,44 +803,8 @@ function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{ScharfetterGummel})
     j0 = k_B * params.temperature / q * params.mobility[icc, ireg]
 
     dpsi = u[ipsi, 2] - u[ipsi, 1]
-    bandEdgeDiff = paramsnodal.bandEdgeEnergy[icc, nodel] - paramsnodal.bandEdgeEnergy[icc, nodek]
 
-    bp, bm = fbernoulli_pm(params.chargeNumbers[icc] * (dpsi * q - bandEdgeDiff) / (k_B * params.temperature))
-    ncck, nccl = get_density!(u, edge, data, icc)
-
-    f[icc] = - params.chargeNumbers[icc] * q * j0 * (bm * nccl - bp * ncck)
-
-    return
-
-end
-
-# The classical Scharfetter-Gummel flux scheme for
-# possible space-dependent DOS and band-edge energies. For these parameters the
-# discretization scheme is modified.
-function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{ScharfetterGummelGraded})
-
-    params = data.params
-    paramsnodal = data.paramsnodal
-
-    icc = data.chargeCarrierList[icc]
-    ipsi = data.index_psi
-    nodek = edge.node[1]   # left node
-    nodel = edge.node[2]   # right node
-    ireg = edge.region
-    (; k_B, q) = data.constants
-
-    mobility = params.mobility[icc, ireg] + (paramsnodal.mobility[icc, nodel] + paramsnodal.mobility[icc, nodek]) / 2
-    j0 = (k_B * params.temperature / q) * mobility
-
-    dpsi = u[ipsi, 2] - u[ipsi, 1]
-    bandEdgeDiff = paramsnodal.bandEdgeEnergy[icc, nodel] - paramsnodal.bandEdgeEnergy[icc, nodek]
-
-    if paramsnodal.densityOfStates[icc, nodel] ≈ 0.0 || paramsnodal.densityOfStates[icc, nodek] ≈ 0.0
-        bp, bm = fbernoulli_pm(params.chargeNumbers[icc] * (dpsi * q - bandEdgeDiff) / (k_B * params.temperature))
-    else
-        bp, bm = fbernoulli_pm(params.chargeNumbers[icc] * (dpsi * q - bandEdgeDiff) / (k_B * params.temperature) - (log(paramsnodal.densityOfStates[icc, nodel]) - log(paramsnodal.densityOfStates[icc, nodek])))
-    end
-
+    bp, bm = fbernoulli_pm(params.chargeNumbers[icc] * (dpsi * q) / (k_B * params.temperature))
     ncck, nccl = get_density!(u, edge, data, icc)
 
     f[icc] = - params.chargeNumbers[icc] * q * j0 * (bm * nccl - bp * ncck)
@@ -920,7 +818,6 @@ end
 function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{ExcessChemicalPotential})
 
     params = data.params
-    paramsnodal = data.paramsnodal
 
     icc = data.chargeCarrierList[icc]
     ipsi = data.index_psi
@@ -932,11 +829,10 @@ function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{ExcessChemicalPotentia
     j0 = (k_B * params.temperature / q) * params.mobility[icc, ireg]
 
     dpsi = u[ipsi, 2] - u[ipsi, 1]
-    bandEdgeDiff = paramsnodal.bandEdgeEnergy[icc, nodel] - paramsnodal.bandEdgeEnergy[icc, nodek]
 
     etak, etal = etaFunction!(u, edge, data, icc)
 
-    Q = params.chargeNumbers[icc] * ((dpsi * q - bandEdgeDiff) / (k_B * params.temperature)) + (etal - etak) - log(data.F[icc](etal)) + log(data.F[icc](etak))
+    Q = params.chargeNumbers[icc] * ((dpsi * q) / (k_B * params.temperature)) + (etal - etak) - log(data.F[icc](etal)) + log(data.F[icc](etak))
     bp, bm = fbernoulli_pm(Q)
 
     ncck, nccl = get_density!(u, edge, data, icc)
@@ -971,7 +867,6 @@ end
 function ExcessChemicalPotentialDiffusive(f, u, edge, data)
 
     params = data.params
-    paramsnodal = data.paramsnodal
 
     for icc in data.chargeCarrierList
 
@@ -982,11 +877,10 @@ function ExcessChemicalPotentialDiffusive(f, u, edge, data)
 
         j0 = (k_B * params.temperature / q) * params.mobility[icc, ireg]
 
-        bandEdgeDiff = paramsnodal.bandEdgeEnergy[icc, nodel] - paramsnodal.bandEdgeEnergy[icc, nodek]
 
         etak, etal = etaFunction!(u, edge, data, icc)
 
-        Q = params.chargeNumbers[icc] * ((- bandEdgeDiff) / (k_B * params.temperature)) + (etal - etak) - log(data.F[icc](etal)) + log(data.F[icc](etak))
+        Q = params.chargeNumbers[icc] * 0.0 + (etal - etak) - log(data.F[icc](etal)) + log(data.F[icc](etak))
         bp, bm = fbernoulli_pm(Q)
 
         ncck, nccl = get_density!(u, edge, data, icc)
@@ -998,51 +892,12 @@ function ExcessChemicalPotentialDiffusive(f, u, edge, data)
     return
 end
 
-# The excess chemical potential flux scheme for
-# possible space-dependent DOS and band-edge energies. For these parameters the discretization scheme is modified.
-function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{ExcessChemicalPotentialGraded})
-
-    params = data.params
-    paramsnodal = data.paramsnodal
-
-    icc = data.chargeCarrierList[icc]
-    ipsi = data.index_psi
-    nodek = edge.node[1]   # left node
-    nodel = edge.node[2]   # right node
-    ireg = edge.region
-    (; k_B, q) = data.constants
-
-
-    mobility = params.mobility[icc, ireg] + (paramsnodal.mobility[icc, nodel] + paramsnodal.mobility[icc, nodek]) / 2
-    j0 = (k_B * params.temperature / q) * mobility
-
-    dpsi = u[ipsi, 2] - u[ipsi, 1]
-    bandEdgeDiff = paramsnodal.bandEdgeEnergy[icc, nodel] - paramsnodal.bandEdgeEnergy[icc, nodek]
-
-    etak, etal = etaFunction!(u, edge, data, icc)
-
-    if paramsnodal.densityOfStates[icc, nodel] ≈ 0.0 || paramsnodal.densityOfStates[icc, nodek] ≈ 0.0
-        Q = params.chargeNumbers[icc] * ((dpsi * q - bandEdgeDiff) / (k_B * params.temperature)) + (etal - etak) - log(data.F[icc](etal)) + log(data.F[icc](etak))
-    else
-        Q = params.chargeNumbers[icc] * ((dpsi * q - bandEdgeDiff) / (k_B * data.temperature)) + (etal - etak) - log(data.F[icc](etal)) + log(data.F[icc](etak) - (log(paramsnodal.densityOfStates[icc, nodel]) - log(paramsnodal.densityOfStates[icc, nodek])))
-    end
-
-    bp, bm = fbernoulli_pm(Q)
-    ncck, nccl = get_density!(u, edge, data, icc)
-
-    f[icc] = - params.chargeNumbers[icc] * q * j0 * (bm * nccl - bp * ncck)
-
-    return
-
-end
-
 # The diffusion enhanced scheme by Bessemoulin-Chatard. Currently, the Pietra-Jüngel scheme
 # is used for the regularization of the removable singularity. This also works for
 # space-dependent band-edge energy, but not for space-dependent effective DOS.
 function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{DiffusionEnhanced})
 
     params = data.params
-    paramsnodal = data.paramsnodal
 
     icc = data.chargeCarrierList[icc]
     ipsi = data.index_psi
@@ -1053,7 +908,6 @@ function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{DiffusionEnhanced})
 
 
     dpsi = u[ipsi, 2] - u[ipsi, 1]
-    bandEdgeDiff = paramsnodal.bandEdgeEnergy[icc, nodel] - paramsnodal.bandEdgeEnergy[icc, nodek]
 
     etak, etal = etaFunction!(u, edge, data, icc) # calls etaFunction!(u, edge::VoronoiFVM.Edge, data, icc)
 
@@ -1067,7 +921,7 @@ function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{DiffusionEnhanced})
 
     j0 = (k_B * params.temperature / q) * params.mobility[icc, ireg] * g
 
-    bp, bm = fbernoulli_pm(params.chargeNumbers[icc] * (dpsi * q - bandEdgeDiff) / (k_B * params.temperature * g))
+    bp, bm = fbernoulli_pm(params.chargeNumbers[icc] * (dpsi * q) / (k_B * params.temperature * g))
     ncck, nccl = get_density!(u, edge, data, icc)
 
     f[icc] = - params.chargeNumbers[icc] * q * j0 * (bm * nccl - bp * ncck)
@@ -1100,7 +954,6 @@ The factor ``1/h_{k,l}`` is not included here; VoronoiFVM applies it through the
 function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{DiffusionEnhancedNew})
 
     params = data.params
-    paramsnodal = data.paramsnodal
 
     icc = data.chargeCarrierList[icc]
     ipsi = data.index_psi
@@ -1111,7 +964,6 @@ function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{DiffusionEnhancedNew})
 
 
     dpsi = u[ipsi, 2] - u[ipsi, 1]
-    bandEdgeDiff = paramsnodal.bandEdgeEnergy[icc, nodel] - paramsnodal.bandEdgeEnergy[icc, nodek]
 
     etak, etal = etaFunction!(u, edge, data, icc) # calls etaFunction!(u, edge::VoronoiFVM.Edge, data, icc)
 
@@ -1134,7 +986,7 @@ function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{DiffusionEnhancedNew})
 
     j0 = (k_B * params.temperature / q) * params.mobility[icc, ireg] * g
 
-    bp, bm = fbernoulli_pm(params.chargeNumbers[icc] * (dpsi * q - bandEdgeDiff) / (k_B * params.temperature * g))
+    bp, bm = fbernoulli_pm(params.chargeNumbers[icc] * (dpsi * q) / (k_B * params.temperature * g))
 
     # densities from the already evaluated statistics function  - saves one eta and F evaluation
     get_DOS!(icc, edge, data)
@@ -1152,7 +1004,6 @@ end
 function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{DiffusionEnhancedModifiedDrift})
 
     params = data.params
-    paramsnodal = data.paramsnodal
 
     icc = data.chargeCarrierList[icc]
     ipsi = data.index_psi
@@ -1163,7 +1014,6 @@ function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{DiffusionEnhancedModif
 
 
     dpsi = u[ipsi, 2] - u[ipsi, 1]
-    bandEdgeDiff = paramsnodal.bandEdgeEnergy[icc, nodel] - paramsnodal.bandEdgeEnergy[icc, nodek]
 
     etak, etal = etaFunction!(u, edge, data, icc) # calls etaFunction!(u, edge::VoronoiFVM.Edge, data, icc)
 
@@ -1177,7 +1027,7 @@ function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{DiffusionEnhancedModif
 
     j0 = (k_B * params.temperature / q) * params.mobility[icc, ireg]
 
-    bp, bm = fbernoulli_pm(params.chargeNumbers[icc] * (dpsi * q - bandEdgeDiff) / (k_B * params.temperature * g))
+    bp, bm = fbernoulli_pm(params.chargeNumbers[icc] * (dpsi * q) / (k_B * params.temperature * g))
     ncck, nccl = get_density!(u, edge, data, icc)
 
     f[icc] = - params.chargeNumbers[icc] * q * j0 * (bm * nccl - bp * ncck)
@@ -1199,7 +1049,6 @@ function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{GeneralizedSG})
     damp = 0.1          # damping factor
 
     params = data.params
-    paramsnodal = data.paramsnodal
 
     # DA: we get issues with allocations, when allowing non Integer icc.
     #icc          = data.chargeCarrierList[icc]
@@ -1212,17 +1061,16 @@ function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{GeneralizedSG})
     j0 = (k_B * params.temperature / q) * params.mobility[icc, ireg]
 
     dpsi = u[ipsi, 2] - u[ipsi, 1]
-    bandEdgeDiff = paramsnodal.bandEdgeEnergy[icc, nodel] - paramsnodal.bandEdgeEnergy[icc, nodek]
     etak, etal = etaFunction!(u, edge, data, icc)
 
     # use Sedan flux as starting guess
-    Q = params.chargeNumbers[icc] * ((dpsi * q - bandEdgeDiff) / (k_B * params.temperature)) + (etal - etak) - log(data.F[icc](etal)) + log(data.F[icc](etak))
+    Q = params.chargeNumbers[icc] * ((dpsi * q) / (k_B * params.temperature)) + (etal - etak) - log(data.F[icc](etal)) + log(data.F[icc](etak))
     bp, bm = fbernoulli_pm(Q)
     ncck, nccl = get_density!(u, edge, data, icc)
 
     jInitial = (bm * nccl - bp * ncck)
 
-    implicitEq(j::Real) = (fbernoulli_pm(params.chargeNumbers[icc] * ((dpsi * q - bandEdgeDiff)) / (k_B * params.temperature) + params.γ * j)[2] * exp(etal) - fbernoulli_pm(params.chargeNumbers[icc] * ((dpsi * q - bandEdgeDiff) / (k_B * params.temperature)) - params.γ * j)[1] * exp(etak)) - j
+    implicitEq(j::Real) = (fbernoulli_pm(params.chargeNumbers[icc] * ((dpsi * q)) / (k_B * params.temperature) + params.γ * j)[2] * exp(etal) - fbernoulli_pm(params.chargeNumbers[icc] * ((dpsi * q) / (k_B * params.temperature)) - params.γ * j)[1] * exp(etak)) - j
 
     delta = 1.0e-18 + 1.0e-14 * abs(value(jInitial))
     oldup = 1.0
@@ -1369,103 +1217,4 @@ function RadiativeRecombination!(f, u, node, data)
 
     return
 
-end
-
-function Photogeneration!(f, u, node, data)
-
-    generationTerm = generation(data, node, data.generationModel)
-
-    for icc in data.electricCarrierList
-        icc = data.chargeCarrierList[icc] # based on user index and regularity of solution quantities or integers are used and depicted here
-        f[icc] = data.constants.q * data.params.chargeNumbers[icc] * generationTerm
-    end
-
-    return
-end
-
-"""
-$(TYPEDSIGNATURES)
-No trap: Do nothing
-"""
-function addTrapCaptureEscape!(f, u, node, data, ::Type{NoTrap})
-    return nothing
-end
-"""
-$(TYPEDSIGNATURES)
-Recombination with a trap with one state that can either be filled or empty
-
-The reaction rate is give by:\\
-R ∝ sₙ (1 - f) - eₙ f [if the trap and band have the same charge] \\
-R ∝ sₙ f - eₙ (1 - f) [if the trap and band have opposite charges].
-
-sₙ and eₙ are the capture and escape rate, which are related via detailed balance:\\
-eₙ = sₙ Nc γ exp( zc (Ec - Et) / kT ).
-
-The formalism works when the trap statistics are treated with FermiDiracMinusOne, GaussFermiPaasch or GaussFermiSimpson13.
-"""
-function addTrapCaptureEscape!(f, u, node, data, ::Type{TrapCaptureEscape})
-
-    (; k_B, q) = data.constants
-
-    capture = data.params.recombinationTrapCaptureRates
-    T = data.params.temperature
-
-    for icc in data.chargeCarrierList
-        ncc = get_density!(u, node, data, icc)
-        Nc = data.params.densityOfStates[icc]
-
-        # Account for non-Boltzmann statistics in detailed balance to compute escape rate.
-        # It is assumed that the trap is described using FermiDiracMinusOne. The correction
-        # is of F(η)/exp(η) where F is the function used in the carrier state equation.
-        nonBoltzmannReductionFactor = ncc / (Nc * exp(etaFunction!(u, node, data, icc)))
-
-
-        Ec = data.params.bandEdgeEnergy[icc]
-        zc = data.params.chargeNumbers[icc]
-
-        for iitc in data.trapCarrierList
-            # add trap carriers only in defined regions (otherwise get NaN error)
-            if node.region ∈ iitc.regions
-                itc = iitc.trapCarrier            # species number chosen by user
-                itc = data.chargeCarrierList[itc] # find correct index within chargeCarrierList
-                s = capture[itc, icc, node.region]
-
-                if s > 0 # Only compute where there is capture
-                    zt = data.params.chargeNumbers[itc]
-
-                    ntc = get_density!(u, node, data, itc)
-                    Nt = data.params.densityOfStates[itc]
-                    Et = data.params.bandEdgeEnergy[itc]
-
-                    # Allow for both acceptor and donor trap in one line
-                    # e.g.  If acceptor traps (trap charge = -1) then reaction with
-                    # conduction band is  r = Nt*( s*n*(1-f) - e*f ). Reaction with
-                    # the valence band is r = Nt*( s*p*f - e*(1-f) ).
-                    # For donor traps the (1-f) and f swaps, which is done
-                    # using sign(zc*zt).
-                    occupationFactor = (sign(zc * zt) + 1) / 2 + sign(-zc * zt) * ntc / Nt
-
-                    # The reaction rate is rewritten in a more convenient form, namely (zc=zt)
-                    # r = Nt s * (1-f(η)) * ( 1 - exp( zc * q/kBT * (φₜ - φₙ) ) )
-                    # or (zc=-zt)
-                    # r = Nt s * f(η) * ( 1 - exp( zc * q/kBT * (φₜ - φₙ) ) )
-                    r = Nt * (s * ncc * occupationFactor) * (1.0 - exp(zc / (k_B * T) * q * (u[itc] - u[icc])))
-
-                    # For the reaction expression we use the charge of the band as (e.g.) holes can enter
-                    # an electron trap from the valence band, and using the trap charge would not capture this.
-                    f[icc] = f[icc] + q * zc * r    #
-                    f[itc] = f[itc] - q * zc * r    #
-                end
-            end
-        end
-    end
-
-    return
-end
-"""
-$(TYPEDSIGNATURES)
-Include recombination between bands and traps
-"""
-function addTrapCaptureEscape!(f, u, node, data)
-    return addTrapCaptureEscape!(f, u, node, data, data.bulkRecombination.bulk_recomb_trap)
 end

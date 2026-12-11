@@ -1,13 +1,13 @@
 van Roosbroeck system
 ================================
 
-In both of the following examples, we solve the van Roosbroeck equations, a system of partial differential equations which describe current flow in a bipolar multi layer device:
+In the following example, we solve the van Roosbroeck equations, a system of partial differential equations which describe current flow in a bipolar multi layer device:
 
 ```math
 \begin{aligned}
 	- \nabla \cdot (\varepsilon_s \nabla \psi) &= q \Big( (p(\psi, \varphi_p) - C_p ) - (n(\psi, \varphi_n) - C_n) \Big),\\
-	q \partial_t n(\psi, \varphi_n) -\nabla \cdot \mathbf{j}_n &= -qR(n,p), \\
-	q \partial_t p(\psi, \varphi_p) + \nabla \cdot \mathbf{j}_p &= -qR(n,p).
+	-\nabla \cdot \mathbf{j}_n &= -qR(n,p), \\
+	\nabla \cdot \mathbf{j}_p &= -qR(n,p).
 \end{aligned}
 ```
 Ohmic contacts will be used as boundary conditions. We will proceed as follows
@@ -21,8 +21,7 @@ Step 3: Solve the problem in equilibrium
 Step 4: Solve the problem for an applied bias
 
 ## Example 1: Stationary 1D problem (region doping)
-We consider a three-layer GaAs p-i-n device in one dimension. We will explain [the PIN example](https://github.com/WIAS-PDELib/ChargeTransport.jl/blob/master/examples/Ex101_PIN.jl) in
-greater detail.
+We consider a three-layer GaAs p-i-n device in one dimension. We will explain the setup in detail.
 
 As Step 0, we need to import all used units and constants:
 
@@ -100,7 +99,7 @@ numberOfCarriers = 2
 # Initialize Data instance
 data = Data(grid, numberOfCarriers)
 
-# Solve the stationary problem instead of the transient one
+# Only stationary problems are supported
 data.modelType = Stationary
 
 # by default, we set as statistics function for electrons and holes Boltzmann, if you want to have a more
@@ -115,8 +114,8 @@ data.bulkRecombination = set_bulk_recombination(;
 )
 
 # choose boundary models
-# exterior boundaries: OhmicContact and SchottkyContact
-# interior boundaries: InterfaceModelNone, InterfaceModelSurfaceReco.
+# exterior boundaries: OhmicContact
+# interior boundaries: InterfaceNone (default)
 data.boundaryType[bregionAcceptor] = OhmicContact
 data.boundaryType[bregionDonor] = OhmicContact
 
@@ -195,22 +194,3 @@ current = get_current_val(ctsys, solution)
 we have the possibility to calculate the total current.
 
 Moreover, there are several plotting routines, see [ct_plotting.jl](https://github.com/WIAS-PDELib/ChargeTransport.jl/blob/master/src/ct_plotting.jl).
-
-## Example 2: Stationary 1D problem (nodal doping)
-
-Now, instead of using regionwise doping it is possible to apply a nodal doping. (This is indeed also possible for other physical parameters, see the description of [ParamsNodal](https://github.com/WIAS-PDELib/ChargeTransport.jl/blob/ab0684293845859fb142ea69d786a88b597a8b67/src/ct_system.jl#L426).)
-For this, go to previous Step 2, where you build your parameter set and adjust the doping initialization (code snippet is from [this example](https://github.com/WIAS-PDELib/ChargeTransport.jl/blob/master/examples/Ex102_PIN_nodal_doping.jl))
-
-```julia
-paramsnodal = ParamsNodal(grid, numberOfCarriers)
-
-# initialize the space dependent doping
-NDoping = 1.0e17  / cm^3; κ = 500.0
-for icoord = 1:numberOfNodes
-    t1 = tanh( (0.1 - coord[icoord]/μm) *κ )
-    t2 = 1.0 + tanh( (coord[icoord]/μm - 0.2) * κ )
-    paramsnodal.doping[icoord] = NDoping * 0.5 * ( 1.0  +  t1  - t2 )
-end
-
-data.paramsnodal = paramsnodal
-```

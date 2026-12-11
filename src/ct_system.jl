@@ -87,6 +87,90 @@ end
 """
 $(TYPEDEF)
 
+A struct holding all necessary information for building the recombination of bounded
+(quantum) charge carriers, analogously to `BulkRecombination`. Quantum well recombination is only
+active, if the user explicitly sets it with `set_qw_recombination` and enables the quantum
+carriers with `enable_quantum_carrier!`.
+
+$(TYPEDFIELDS)
+
+"""
+mutable struct QuantumWellRecombination
+
+    """
+    Index for FVM construction of bounded electron quasi Fermi potential.
+    """
+    iphibn::Int64
+
+    """
+    Index for FVM construction of bounded hole quasi Fermi potential.
+    """
+    iphibp::Int64
+
+    """
+    Boolean for general present recombination of bounded carriers.
+    """
+    qw_recomb::Bool
+
+    """
+    Boolean for present Auger recombination of bounded carriers.
+    """
+    qw_recomb_Auger::Bool
+
+    """
+    Boolean for present radiative recombination of bounded carriers.
+    """
+    qw_recomb_radiative::Bool
+
+    """
+    DataType for present SRH recombination of bounded carriers.
+    """
+    qw_recomb_SRH::SRHModelType
+
+    QuantumWellRecombination() = new()
+
+end
+
+
+"""
+$(SIGNATURES)
+
+Corresponding constructor for the recombination model of bounded (quantum) carriers.
+"""
+function set_qw_recombination(;
+        iphibn = 3, iphibp = 4,
+        qw_recomb_Auger = true,
+        qw_recomb_radiative = true,
+        qw_recomb_SRH = true,
+    )
+
+    quantumWellRecombination = QuantumWellRecombination()
+
+    quantumWellRecombination.iphibn = iphibn
+    quantumWellRecombination.iphibp = iphibp
+
+    quantumWellRecombination.qw_recomb = any([qw_recomb_Auger, qw_recomb_radiative, qw_recomb_SRH])
+
+    quantumWellRecombination.qw_recomb_Auger = qw_recomb_Auger
+    quantumWellRecombination.qw_recomb_radiative = qw_recomb_radiative
+
+    if qw_recomb_SRH == true
+        quantumWellRecombination.qw_recomb_SRH = SRHStationary
+    else
+        quantumWellRecombination.qw_recomb_SRH = SRHOff
+    end
+
+    return quantumWellRecombination
+
+end
+
+
+###########################################################
+###########################################################
+
+"""
+$(TYPEDEF)
+
 A struct holding all information necessary on the quantum charge carriers which are
 the index of the charge carrier and the respective region in which they are defined.
 This struct along with all information necessary will be stored in an Array quantumCarrierList.
@@ -135,51 +219,6 @@ end
 ###########################################################
 ###########################################################
 
-"""
-$(TYPEDEF)
-
-A struct holding all information necessary for Schottky barrier lowering boundary
-conditions. The implementation of this type of boundary condition needs two additional
-species, see the explanation in breaction!(args ..., ::Type{SchottkyBarrierLowering}) for
-further information.
-$(TYPEDFIELDS)
-
-"""
-
-mutable struct BarrierLoweringSpecies
-
-    """
-    Datatype which gives information whether barrier lowering is turned on or off.
-    """
-    BarrierLoweringOn::BarrierLoweringType
-
-    """
-    Index of additional electric potential for the case with standard Schottky contacts.
-    """
-    ipsiStandard::QType
-
-    """
-    Additional species, where the projected gradient of the electric potential without
-    Schottky barrier lowering is stored.
-    """
-    ipsiGrad::QType
-
-    """
-    Boundary region numbers, where Schottky barrier lowering boundary conditions are defined.
-    """
-    breg::Array{Int64, 1}
-
-    """
-    This quantity is needed to define the generic operator.
-    """
-
-    idx::Union{VoronoiFVM.SparseSolutionIndices, LinearIndices{2, Tuple{Base.OneTo{Int64}, Base.OneTo{Int64}}}}
-
-    BarrierLoweringSpecies() = new()
-
-end
-
-
 ###########################################################
 ###########################################################
 """
@@ -213,18 +252,6 @@ mutable struct Params
     """
     numberOfCarriers::Int64
 
-    """
-    Parameter for the direction of illumination. If illumination is coming from the left,
-    then set this value to 1. Otherwise, if the illumination comes from the right,
-    set this value to -1.
-    """
-    invertedIllumination::Int64
-
-    """
-    Number of points to be used in numerical integration of Gauss-Fermi integrals
-    """
-    numberOfEnergyPoints::Int64
-
     ###############################################################
     ####                     real numbers                      ####
     ###############################################################
@@ -239,29 +266,14 @@ mutable struct Params
     γ::Float64
 
     """
-    Prefactor of electro-chemical reaction of internal boundary conditions.
-    """
-    r0::Float64
-
-    """
     Prefactor for stationary SRH recombination.
     """
     prefactor_SRH::Float64
-
-    """
-    Parameter for the shift of generation peak of the Beer-Lambert generation profile.
-    """
-    generationPeak::Float64
 
 
     ###############################################################
     ####              number of boundary regions               ####
     ###############################################################
-
-    """
-    An array for the given Schottky barriers at present Schottky contacts.
-    """
-    SchottkyBarrier::Array{Float64, 1}
 
     """
     An array containing a constant value for the applied voltage.
@@ -274,22 +286,6 @@ mutable struct Params
     """
     bψEQ::Array{Float64, 1}
 
-    """
-    An array containing constant values for the absolute dielectric permittivity
-    of the oxide at gate contacts.
-    """
-    dielectricConstantOxideGate::Array{Float64, 1}
-
-    """
-    An array containing constant values for the oxide thickness at gate contacts.
-    """
-    thicknessOxideGate::Array{Float64, 1}
-
-    """
-    An array containing constant values for the surface charge density at gate contacts.
-    """
-    surfaceChargeDensityGate::Array{Float64, 1}
-
     ###############################################################
     ####                  number of carriers                   ####
     ###############################################################
@@ -298,10 +294,6 @@ mutable struct Params
     ``z_\\alpha`` for all carriers ``\\alpha``.
     """
     chargeNumbers::Array{Float64, 1}
-    """
-    An array with the corresponding trap distribution width for each trap species.
-    """
-    trapDistributionWidth::Array{Float64, 1}
 
     ###############################################################
     ####    number of boundary regions x number of carriers    ####
@@ -320,26 +312,9 @@ mutable struct Params
 
 
     """
-    A 2D array with the corresponding boundary mobility values `` \\mu_\\alpha``
-    in each boundary region for each carrier ``\\alpha``.
-    """
-    bMobility::Array{Float64, 2}
-
-    """
     A 2D array with the corresponding boundary doping values for each carrier ``\\alpha``.
     """
     bDoping::Array{Float64, 2}
-
-    """
-    A 2D array with the corresponding boundary velocity values for each carrier ``\\alpha``,
-    when assuming Schottky contacts.
-    """
-    bVelocity::Array{Float64, 2}
-
-    """
-    An array to define the reaction coefficient at internal boundaries.
-    """
-    bReactionCoefficient::Array{Float64, 2}
 
 
     ###############################################################
@@ -357,17 +332,6 @@ mutable struct Params
     for electrons and holes.
     """
     bRecombinationSRHTrapDensity::Array{Float64, 2}
-
-
-    """
-    A 2D array with the corresponding recombination surface recombination velocities.
-    """
-    bRecombinationSRHLifetime::Array{Float64, 2}
-
-    """
-    A 2D array containing the equilibrium density of electric charge carriers at the boundary.
-    """
-    bDensityEQ::Array{Float64, 2}
 
 
     ###############################################################
@@ -418,13 +382,6 @@ mutable struct Params
     recombinationAuger::Array{Float64, 2}
 
     ###############################################################
-    #### (number of regions)^2 x number of carriers            ####
-    ###############################################################
-    """
-    A 2D array with the trap capture rates
-    """
-    recombinationTrapCaptureRates::Array{Float64, 3}
-    ###############################################################
     ####                   number of regions                   ####
     ###############################################################
     """
@@ -441,27 +398,6 @@ mutable struct Params
     A region dependent dielectric constant.
     """
     dielectricConstant::Array{Float64, 1}
-
-    """
-    A region dependent image force dielectric constant.
-    """
-    dielectricConstantImageForce::Array{Float64, 1}
-
-    """
-    A region dependent array for the prefactor in the generation process which is the
-    incident photon flux.
-    """
-    generationIncidentPhotonFlux::Array{Float64, 1}
-
-    """
-    A region dependent array for an uniform generation rate.
-    """
-    generationUniform::Array{Float64, 1}
-
-    """
-    A region dependent array for the absorption coefficient in the generation process.
-    """
-    generationAbsorption::Array{Float64, 1}
 
     """
     A region dependent array for the radiative recombination rate.
@@ -491,51 +427,37 @@ function Params(numberOfRegions, numberOfBoundaryRegions, numberOfCarriers)
     params.numberOfRegions = numberOfRegions
     params.numberOfBoundaryRegions = numberOfBoundaryRegions
     params.numberOfCarriers = numberOfCarriers
-    params.invertedIllumination = 1                       # we assume that light enters from the left.
-    params.numberOfEnergyPoints = 10_000
 
     ###############################################################
     ####                     real numbers                      ####
     ###############################################################
     params.temperature = 300 * K
     params.γ = 0.27                 # parameter for Blakemore statistics
-    params.r0 = 0.0                 # r0 prefactor electro-chemical reaction
     params.prefactor_SRH = 1.0
-    params.generationPeak = 0.0     # parameter which shifts Beer-Lambert generation peak
 
     ###############################################################
     ####              number of boundary regions               ####
     ###############################################################
-    params.SchottkyBarrier = zeros(Float64, numberOfBoundaryRegions)
     params.contactVoltage = zeros(Float64, numberOfBoundaryRegions)
     params.bψEQ = zeros(Float64, numberOfBoundaryRegions)
-    params.dielectricConstantOxideGate = zeros(Float64, numberOfBoundaryRegions)
-    params.thicknessOxideGate = zeros(Float64, numberOfBoundaryRegions)
-    params.surfaceChargeDensityGate = zeros(Float64, numberOfBoundaryRegions)
 
     ###############################################################
     ####                  number of carriers                   ####
     ###############################################################
     params.chargeNumbers = zeros(Float64, numberOfCarriers)
-    params.trapDistributionWidth = zeros(Float64, numberOfCarriers)
 
     ###############################################################
     ####     number of carriers x number of boundary regions   ####
     ###############################################################
     params.bBandEdgeEnergy = zeros(Float64, numberOfCarriers, numberOfBoundaryRegions)
     params.bDensityOfStates = ones(Float64, numberOfCarriers, numberOfBoundaryRegions)
-    params.bMobility = ones(Float64, numberOfCarriers, numberOfBoundaryRegions)
     params.bDoping = zeros(Float64, numberOfCarriers, numberOfBoundaryRegions)
-    params.bVelocity = zeros(Float64, numberOfCarriers, numberOfBoundaryRegions)
-    params.bReactionCoefficient = 1.0e15 / s * ones(numberOfCarriers, numberOfBoundaryRegions)
 
     ###############################################################
     ####   2 x number of bregions (for electrons and holes!)   ####
     ###############################################################
     params.recombinationSRHvelocity = zeros(Float64, 2, numberOfBoundaryRegions)
     params.bRecombinationSRHTrapDensity = zeros(Float64, 2, numberOfBoundaryRegions)
-    params.bRecombinationSRHLifetime = zeros(Float64, 2, numberOfBoundaryRegions)
-    params.bDensityEQ = zeros(Float64, 2, numberOfBoundaryRegions)
 
     ###############################################################
     ####        number of carriers x number of regions         ####
@@ -553,25 +475,14 @@ function Params(numberOfRegions, numberOfBoundaryRegions, numberOfCarriers)
     params.recombinationAuger = zeros(Float64, numberOfCarriers, numberOfRegions)
 
     ###############################################################
-    #### (Number of carriers)^2 x number of regions            ####
-    ###############################################################
-
-    params.recombinationTrapCaptureRates = zeros(Float64, numberOfCarriers, numberOfCarriers, numberOfRegions)
-
-    ###############################################################
     ####                   number of regions                   ####
     ###############################################################
     params.regionsPoisson = collect(1:numberOfRegions)
     params.regionsContinuity = collect(1:numberOfRegions)
 
     params.dielectricConstant = ones(Float64, numberOfRegions)
-    params.dielectricConstantImageForce = zeros(Float64, numberOfRegions)
-    params.generationUniform = zeros(Float64, numberOfRegions)
-    params.generationIncidentPhotonFlux = zeros(Float64, numberOfRegions)
-    params.generationAbsorption = zeros(Float64, numberOfRegions)
     params.recombinationRadiative = zeros(Float64, numberOfRegions)
 
-    ###############################################################
     return params
 
 end
@@ -592,233 +503,9 @@ end
 ###########################################################
 ###########################################################
 
-"""
-$(TYPEDEF)
-
-A struct holding the physical nodal, i.e. space-dependent parameters for
-a drift-diffusion simulation of a semiconductor device.
-
-$(TYPEDFIELDS)
-
-"""
-mutable struct ParamsNodal
-
-    ###############################################################
-    ####                    number of nodes                    ####
-    ###############################################################
-    """
-    A node dependent dielectric constant.
-    """
-    dielectricConstant::Array{Float64, 1}
-
-    """
-    A 1D array with the corresponding doping values on each node.
-    """
-    doping::Array{Float64, 1}
-    ###############################################################
-    ####          number of nodes x number of carriers         ####
-    ###############################################################
-    """
-    A 2D array with the corresponding mobility values ``\\mu_\\alpha`` for each carrier
-    ``\\alpha`` on each node.
-    """
-    mobility::Array{Float64, 2}
-
-    """
-    A 2D array with the corresponding effective density of states values ``N_\\alpha`` for
-    each carrier ``\\alpha`` on each node.
-    """
-    densityOfStates::Array{Float64, 2}
-
-    """
-    A 2D array with the corresponding band-edge energy values ``E_\\alpha`` for each carrier
-    ``\\alpha`` on each node.
-    """
-    bandEdgeEnergy::Array{Float64, 2}
-
-    ###############################################################
-    ParamsNodal() = new()
-
-end
-
-
-"""
-$(TYPEDSIGNATURES)
-
-Simplified constructor for ParamsNodal which only takes the grid
-and the numberOfCarriers as argument.
-
-"""
-function ParamsNodal(grid, numberOfCarriers)
-
-    numberOfNodes = num_nodes(grid) # = length(grid[Coordinates][1,:])
-
-    ###############################################################
-
-    paramsnodal = ParamsNodal()
-
-    ###############################################################
-    ####                    number of nodes                    ####
-    ###############################################################
-    paramsnodal.dielectricConstant = zeros(Float64, numberOfNodes)
-    paramsnodal.doping = zeros(Float64, numberOfNodes)
-
-    ###############################################################
-    ####          number of nodes x number of carriers         ####
-    ###############################################################
-    paramsnodal.mobility = zeros(Float64, numberOfCarriers, numberOfNodes)
-    paramsnodal.densityOfStates = zeros(Float64, numberOfCarriers, numberOfNodes)
-    paramsnodal.bandEdgeEnergy = zeros(Float64, numberOfCarriers, numberOfNodes)
-
-    ###############################################################
-    return paramsnodal
-
-end
-
 ###########################################################
 ###########################################################
 
-
-"""
-$(TYPEDEF)
-
-A struct holding the physical parameters for the Helmholtz equation simulation in a laser.
-$(TYPEDFIELDS)
-"""
-mutable struct ParamsOptical
-
-    ###############################################################
-    ####                     real numbers                      ####
-    ###############################################################
-    """
-    The wavelength for the laser on hand.
-    """
-    laserWavelength::Float64
-
-    """
-    The laser power.
-    """
-    power::Float64
-
-    ###############################################################
-    ####                   number of regions                   ####
-    ###############################################################
-    """
-    A region dependent array for the absorption coefficient in the
-    absorption function in the medium.
-    """
-    absorption_0::Array{Float64, 1}
-
-    """
-    A region dependent array for the gain model coefficient.
-    """
-    gain_0::Array{Float64, 1}
-
-    """
-    A region dependent array for the refractive index coefficient.
-    """
-    refractiveIndex_0::Array{Float64, 1}
-
-    """
-    A region dependent array for the second refractive index coefficient.
-    """
-    refractiveIndex_d::Array{Float64, 1}
-
-    """
-    A region dependent array for the refractive index exponent.
-    """
-    refractiveIndex_γ::Array{Float64, 1}
-
-    ###############################################################
-    ####                 number of eigenvalues                 ####
-    ###############################################################
-    """
-    An array of the eigenvalues.
-    """
-    eigenvalues::Array{Complex{Float64}, 1}
-
-    ###############################################################
-    ####        number of carriers x number of regions         ####
-    ###############################################################
-    """
-    A 2D array with the corresponding free carrier absorption values.
-    """
-    absorptionFreeCarriers::Array{Float64, 2}
-
-    ###############################################################
-    ####        number of nodes x number of eigenvalues        ####
-    ###############################################################
-    """
-    A 2D array with the corresponding eigenvector for eah eigenvalue.
-    """
-    eigenvectors::Array{Complex{Float64}, 2}
-
-    ###############################################################
-    ####        number of carriers + 1 x number of nodes       ####
-    ###############################################################
-    """
-    A 2D array with the calculated solutions ``\\varphi_n``,
-    ``\\varphi_p`` and``\\psi`` in all the nodes.
-    """
-    oldSolution::Array{Float64, 2}
-
-    ###############################################################
-    ParamsOptical() = new()
-
-end
-
-
-"""
-$(TYPEDSIGNATURES)
-Simplified constructor for ParamsOptical which only takes the grid,
-numberOfCarriers and numberOfEigenvalues as argument.
-"""
-function ParamsOptical(grid, numberOfCarriers, numberOfEigenvalues)
-
-    numberOfNodes = num_nodes(grid)
-    numberOfRegions = grid[NumCellRegions]
-    ###############################################################
-
-    paramsoptical = ParamsOptical()
-
-    ###############################################################
-    ####                     real numbers                      ####
-    ###############################################################
-    paramsoptical.laserWavelength = 0.0
-    paramsoptical.power = 0.0
-
-    ###############################################################
-    ####                   number of regions                   ####
-    ###############################################################
-    paramsoptical.absorption_0 = zeros(Float64, numberOfRegions)
-    paramsoptical.gain_0 = zeros(Float64, numberOfRegions)
-    paramsoptical.refractiveIndex_0 = zeros(Float64, numberOfRegions)
-    paramsoptical.refractiveIndex_d = zeros(Float64, numberOfRegions)
-    paramsoptical.refractiveIndex_γ = zeros(Float64, numberOfRegions)
-
-    ###############################################################
-    ####                 number of eigenvalues                 ####
-    ###############################################################
-    paramsoptical.eigenvalues = zeros(Complex, numberOfEigenvalues)
-
-    ###############################################################
-    ####        number of carriers x number of regions         ####
-    ###############################################################
-    paramsoptical.absorptionFreeCarriers = zeros(Float64, numberOfCarriers, numberOfRegions)
-
-    ###############################################################
-    ####        number of nodes x number of eigenvalues        ####
-    ###############################################################
-    paramsoptical.eigenvectors = zeros(Complex, numberOfNodes, numberOfEigenvalues)
-
-    ###############################################################
-    ####        number of carriers + 1 x number of nodes       ####
-    ###############################################################
-    paramsoptical.oldSolution = zeros(Float64, numberOfCarriers + 1, numberOfNodes)
-
-    ###############################################################
-    return paramsoptical
-end
 
 ###########################################################
 ###########################################################
@@ -836,7 +523,6 @@ $(TYPEDFIELDS)
 mutable struct Data{
         TFuncs <: Function,
         TVoltageFunc <: Function,
-        TGenerationData <: Union{Array{Float64, 1}, Array{Float64, 2}, Array{Float64, 3}, Function},
         TParamsUser, TCustomReaction,
     }
 
@@ -878,17 +564,9 @@ mutable struct Data{
     bulkRecombination::BulkRecombination
 
     """
-    A function/array containing the user-specific photogeneration rate.
-    It can be a function which is specified in the user example
-    or an array which is read in and calculated with,
-    e.g., an external software.
+    A struct containing information concerning the recombination model of bounded (quantum) carriers.
     """
-    generationData::TGenerationData
-
-    """
-    A datatype defining whether the user wants to use the laser model or not.
-    """
-    laserModel::LaserModelType
+    quantumWellRecombination::QuantumWellRecombination
 
     ###############################################################
     ####        Information on present charge carriers         ####
@@ -923,11 +601,6 @@ mutable struct Data{
     """
     index_psi::QType
 
-    """
-    This is a struct containing all information necessary to simulate Schottky Barrier Lowering.
-    """
-    barrierLoweringInfo::BarrierLoweringSpecies
-
     ###############################################################
     ####                 Numerics information                  ####
     ###############################################################
@@ -942,40 +615,13 @@ mutable struct Data{
     calculationType::CalculationType
 
     """
-    A DataType for transient or stationary calculations.
+    A DataType for the model type (only stationary calculations are supported).
     """
     modelType::ModelType
 
     """
-    A DataType for for generation model.
-    """
-    generationModel::GenerationModelType
-
-    """
-    An embedding parameter used to solve the nonlinear Poisson problem, where for
-    λ1 = 0 the right hand-side is set to zero whereas for
-    for λ1 = 1 we have a full space charge density.
-    """
-    λ1::Float64
-
-    """
-    An embedding parameter for the generation rate.
-    """
-    λ2::Float64
-
-    """
-    An embedding parameter for an electrochemical reaction.
-    """
-    λ3::Float64
-
-    """
-    A boolean which helps to influence the applied scan protocol by the user.
-    """
-    generationComplete::Bool
-
-    """
     Possibility to change the implementation of the ohmic contact boundary model
-    for the electric potential (Dirichlet or Robin)
+    for the electric potential
     """
     ohmicContactModel::OhmicContactModelType
 
@@ -1017,17 +663,6 @@ mutable struct Data{
     params::Params
 
     """
-    A struct holding all space dependent parameter information. For more information see
-    struct ParamsNodal.
-    """
-    paramsnodal::ParamsNodal
-
-    """
-    A struct holding the physical parameters for the Helmholtz equation simulation in a laser.
-    """
-    paramsoptical::ParamsOptical
-
-    """
     A struct holding the dimensionless physical constants used for the simulations.
     """
     constants::Constants
@@ -1043,7 +678,7 @@ mutable struct Data{
     customReaction!::TCustomReaction
 
     ###############################################################
-    Data{TFuncs, TVoltageFunc, TGenerationData, TParamsUser, TCustomReaction}() where {TFuncs, TVoltageFunc, TGenerationData, TParamsUser, TCustomReaction} = new()
+    Data{TFuncs, TVoltageFunc, TParamsUser, TCustomReaction}() where {TFuncs, TVoltageFunc, TParamsUser, TCustomReaction} = new()
 
 end
 
@@ -1061,11 +696,9 @@ function Data(
         grid, numberOfCarriers;
         constants = ChargeTransport.constants,
         contactVoltageFunction = [zeroVoltage for i in 1:grid[NumBFaceRegions]],
-        generationData = [0.0],
         statfunctions::Type{TFuncs} = StandardFuncSet,
         paramsuser = nothing,
-        customReaction! = (y, u, node, data) -> nothing,
-        numberOfEigenvalues = 0
+        customReaction! = (y, u, node, data) -> nothing
     ) where {TFuncs}
 
     numberOfBoundaryRegions = grid[NumBFaceRegions]
@@ -1079,11 +712,8 @@ function Data(
         TypeVoltageFunc = Union{TypeVoltageFunc, typeof(contactVoltageFunction[ii])}
     end
 
-    # save the type of generation data
-    TypeGenerationData = typeof(generationData)
-
     # construct a data struct
-    data = Data{TFuncs, TypeVoltageFunc, TypeGenerationData, typeof(paramsuser), typeof(customReaction!)}()
+    data = Data{TFuncs, TypeVoltageFunc, typeof(paramsuser), typeof(customReaction!)}()
 
     ###############################################################
     ####                   model information                   ####
@@ -1103,18 +733,20 @@ function Data(
 
     data.boundaryType = BoundaryModelType[InterfaceNone for i in 1:numberOfBoundaryRegions]
     data.contactVoltageFunction = contactVoltageFunction
-    data.generationData = generationData
 
     # bulkRecombination is a struct holding the input information
     data.bulkRecombination = BulkRecombination()
     data.bulkRecombination.bulk_recomb = false   # by default recombination is set off, if not set otherwise by user
     data.bulkRecombination.bulk_recomb_SRH = SRHOff
 
-    if numberOfEigenvalues == 0
-        data.laserModel = LaserModelOff        # by default, no laser model is used
-    else
-        data.laserModel = LaserModelOn         # this is needed to define the stimulated recombination in ct_physics.jl
-    end
+    # quantumWellRecombination is off by default, quantum recombination has to be enabled explicitly by the user
+    data.quantumWellRecombination = QuantumWellRecombination()
+    data.quantumWellRecombination.iphibn = 0
+    data.quantumWellRecombination.iphibp = 0
+    data.quantumWellRecombination.qw_recomb = false
+    data.quantumWellRecombination.qw_recomb_Auger = false
+    data.quantumWellRecombination.qw_recomb_radiative = false
+    data.quantumWellRecombination.qw_recomb_SRH = SRHOff
 
     ###############################################################
     ####        Information on present charge carriers         ####
@@ -1125,24 +757,16 @@ function Data(
     data.electricCarrierList = Int64[ii for ii in 1:2]                       # electrons and holes
     data.quantumCarrierList = QuantumCarrier[]
     data.index_psi = numberOfCarriers + 1
-    data.barrierLoweringInfo = BarrierLoweringSpecies()
-    data.barrierLoweringInfo.BarrierLoweringOn = BarrierLoweringOff # set in general case barrier lowering off
 
     ###############################################################
     ####                 Numerics information                  ####
     ###############################################################
     ## Following choices are possible for the flux discretization scheme: ScharfetterGummel,
-    ## ScharfetterGummelGraded, ExcessChemicalPotential, ExcessChemicalPotentialGraded,
-    ## DiffusionEnhanced, GeneralizedSG
+    ## ExcessChemicalPotential, DiffusionEnhanced, GeneralizedSG
     data.fluxApproximation = FluxApproximationType[ExcessChemicalPotential for i in 1:numberOfCarriers]
     data.calculationType = OutOfEquilibrium      # do performances InEquilibrium or OutOfEquilibrium
-    data.modelType = Stationary                  # indicates if we need additional time dependent part
-    data.generationModel = GenerationNone        # generation model
-    data.λ1 = 1.0                   # λ1: embedding parameter for NLP
-    data.λ2 = 1.0                   # λ2: embedding parameter for G
-    data.λ3 = 1.0                   # λ3: embedding parameter for electro chemical reaction
-    data.generationComplete = false # set this by default to false
-    data.ohmicContactModel = OhmicContactDirichlet # OhmicContactRobin also possible
+    data.modelType = Stationary                  # only stationary problems are supported
+    data.ohmicContactModel = OhmicContactDirichlet
 
     ###############################################################
     ####             Templates for DOS and BEE                 ####
@@ -1157,8 +781,6 @@ function Data(
     ####          Physical parameters as own structs           ####
     ###############################################################
     data.params = Params(grid[NumCellRegions], numberOfBoundaryRegions, numberOfCarriers)
-    data.paramsnodal = ParamsNodal(grid, numberOfCarriers)
-    data.paramsoptical = ParamsOptical(grid, numberOfCarriers, numberOfEigenvalues)
     data.paramsuser = paramsuser
     data.customReaction! = customReaction!
     ###############################################################
@@ -1264,51 +886,20 @@ function build_system(grid, data, ::Type{ContQF}; kwargs...)
     end
 
     #################################################################################
-    #####    Check, if Schottky barrier lowering conditions applicable or not   #####
-
-    boundaryReg = Int64[]
-    for ibreg in eachindex(data.boundaryType)
-        if data.boundaryType[ibreg] == SchottkyBarrierLowering
-            push!(boundaryReg, ibreg)
-        end
-    end
-
-    if dim_space(grid) > 1 && !isempty(boundaryReg)
-        error("Schottky Barrier Lowering so far only implemented in 1D.")
-    elseif dim_space(grid) == 1 && length(boundaryReg) == 1
-        error("Schottky Barrier Lowering only working for two contacts.")
-    elseif dim_space(grid) == 1 && !isempty(boundaryReg)
-        data.barrierLoweringInfo.BarrierLoweringOn = BarrierLoweringOn
-    end
-
-    #################################################################################
     #####        Set carrier lists correctly based on user information          #####
     #####    Build system for VoronoiFVM and enable carriers accordingly        #####
     ctsys = System()
     ctsys.data = data
 
-    if data.barrierLoweringInfo.BarrierLoweringOn == BarrierLoweringOff
-        physics = VoronoiFVM.Physics(
-            data = data,
-            flux = flux!,
-            reaction = reaction!,
-            storage = storage!,
-            breaction = breaction!,
-            bstorage = bstorage!,
-            bflux = bflux!
-        )
-    else # in this case we add the generic operator
-        physics = VoronoiFVM.Physics(
-            data = data,
-            flux = flux!,
-            reaction = reaction!,
-            storage = storage!,
-            breaction = breaction!,
-            bstorage = bstorage!,
-            bflux = bflux!,
-            generic = generic_operator!
-        )
-    end
+    physics = VoronoiFVM.Physics(
+        data = data,
+        flux = flux!,
+        reaction = reaction!,
+        storage = storage!,
+        breaction = breaction!,
+        bstorage = bstorage!,
+        bflux = bflux!
+    )
 
     ctsys.fvmsys = VoronoiFVM.System(grid, physics; kwargs...)
 
@@ -1356,37 +947,18 @@ function build_system(grid, data, ::Type{ContQF}; kwargs...)
         ireg = grid[CellRegions][icell] # region number to which the cell belongs
 
         for icc in data.chargeCarrierList # do it for each charge carrier
-            if iszero(data.paramsnodal.densityOfStates[icc, :]) && isone(data.params.bDensityOfStates[icc, ibreg]) # only fill in boundary values, if user did not implement nodal variant
+            if isone(data.params.bDensityOfStates[icc, ibreg])
                 data.params.bDensityOfStates[icc, ibreg] = data.params.densityOfStates[icc, ireg]
             end
 
-            if iszero(data.paramsnodal.bandEdgeEnergy[icc, :]) && iszero(data.params.bBandEdgeEnergy[icc, ibreg])
+            if iszero(data.params.bBandEdgeEnergy[icc, ibreg])
                 data.params.bBandEdgeEnergy[icc, ibreg] = data.params.bandEdgeEnergy[icc, ireg]
             end
 
-            if iszero(data.paramsnodal.doping) && iszero(data.params.bDoping[icc, ibreg])
+            if iszero(data.params.bDoping[icc, ibreg])
                 data.params.bDoping[icc, ibreg] = data.params.doping[icc, ireg]
             end
         end
-
-    end
-
-    ######################################
-    # add here additional electric potential and boundary species in case of Schottky
-    # barrier lowering conditions
-    if data.barrierLoweringInfo.BarrierLoweringOn == BarrierLoweringOn
-
-        data.barrierLoweringInfo.ipsiStandard = data.index_psi + 1
-        data.barrierLoweringInfo.ipsiGrad = data.index_psi + 2
-        data.barrierLoweringInfo.breg = boundaryReg
-
-        enable_species!(ctsys, data.barrierLoweringInfo.ipsiStandard, 1:data.params.numberOfRegions)
-        enable_boundary_species!(ctsys, data.barrierLoweringInfo.ipsiGrad, boundaryReg)
-
-        # for detection of number of species
-        VoronoiFVM.increase_num_species!(ctsys.fvmsys, num_species_sys)
-
-        data.barrierLoweringInfo.idx = unknown_indices(unknowns(ctsys))
 
     end
 
@@ -1434,25 +1006,6 @@ function show_params(ctsys::System)
     return
 end
 
-function show_paramsoptical(ctsys::System)              # ZA: find command to shorten very long vectors in terminal output
-
-    paramsoptical = ctsys.data.paramsoptical
-    for name in fieldnames(typeof(paramsoptical))[1:end]
-        @printf("%30s = ", name)
-        println(display(getfield(paramsoptical, name)))
-    end
-
-    return
-end
-
-function Base.show(io::IO, this::ParamsNodal)
-    for name in fieldnames(typeof(this))[1:end]
-        @printf("%30s = ", name)
-        println(io, getfield(this, name))
-    end
-    return
-end
-
 ###########################################################
 ###########################################################
 
@@ -1466,29 +1019,10 @@ boundary ibreg for the chosen contact model.
 
 set_contact!(ctsys, ibreg, ; Δu) = __set_contact!(ctsys, ibreg, Δu, ctsys.data.boundaryType[ibreg])
 
-# For schottky contacts
-function __set_contact!(ctsys, ibreg, Δu, ::Type{SchottkyContact})
-
-    ctsys.fvmsys.physics.data.params.contactVoltage[ibreg] = Δu
-    ctsys.data.params.contactVoltage[ibreg] = Δu
-    return
-
-end
-
 # For internal boundaries, do nothing
 function __set_contact!(ctsys, ibreg, Δu, ::InterfaceModelType)
     return
 end
-
-# For schottky contacts with barrier lowering
-function __set_contact!(ctsys, ibreg, Δu, ::Type{SchottkyBarrierLowering})
-
-    # set Schottky barrier and applied voltage
-    ctsys.data.params.contactVoltage[ibreg] = Δu
-    return
-
-end
-
 
 function __set_contact!(ctsys, ibreg, Δu, ::Type{OhmicContact})
 
@@ -1498,22 +1032,6 @@ function __set_contact!(ctsys, ibreg, Δu, ::Type{OhmicContact})
 
 end
 
-
-function __set_contact!(ctsys, ibreg, Δu, ::Type{MixedOhmicSchottkyContact})
-
-    ctsys.fvmsys.physics.data.params.contactVoltage[ibreg] = Δu
-    ctsys.data.params.contactVoltage[ibreg] = Δu
-    return
-
-end
-
-function __set_contact!(ctsys, ibreg, Δu, ::Type{GateContact})
-
-    ctsys.fvmsys.physics.data.params.contactVoltage[ibreg] = Δu
-    ctsys.data.params.contactVoltage[ibreg] = Δu
-
-    return
-end
 
 ###########################################################
 ###########################################################
@@ -1527,7 +1045,6 @@ unknowns(ctsys::System) = VoronoiFVM.unknowns(ctsys.fvmsys)
 solve(ctsys::System; kwargs...) = VoronoiFVM.solve(ctsys.fvmsys; kwargs...)
 
 VoronoiFVM.TestFunctionFactory(ctsys::System) = VoronoiFVM.TestFunctionFactory(ctsys.fvmsys)
-integrate(ctsys::System, tf, solution, inival, Δt) = VoronoiFVM.integrate(ctsys.fvmsys, tf, solution, inival, Δt)
 integrate(ctsys::System, tf, solution) = VoronoiFVM.integrate(ctsys.fvmsys, tf, solution)
 integrate(ctsys::System, F::Function, U; kwarges...) = VoronoiFVM.integrate(ctsys.fvmsys, F, U; kwarges...)
 testfunction(factory::VoronoiFVM.TestFunctionFactory, bc0, bc1) = VoronoiFVM.testfunction(factory::VoronoiFVM.TestFunctionFactory, bc0, bc1)
@@ -1566,41 +1083,93 @@ Function which calculates the equilibrium solution in case of non-present fluxes
 
 """
 
-function equilibrium_solve!(
-        ctsys::System; control = VoronoiFVM.NewtonControl(),
-        psi0Values = electroNeutralSolutionBisection(ctsys), # calculated if not provided
-        verbose::Bool = false
-    )
-    return _equilibrium_solve_poisson!(ctsys; control, psi0Values, verbose)
+"""
+$(TYPEDSIGNATURES)
+
+Computes the solution in thermodynamic equilibrium by solving the nonlinear Poisson problem.
+
+Before solving, the equilibrium potential `params.bψEQ` of all outer contact boundaries
+(`data.boundaryType[ibreg] isa OuterBoundaryModelType`, e.g. `OhmicContact`) is set from the
+electroneutral potentials `psi0Values` (one value per cell region), see [`set_contact_potentials!`](@ref).
+"""
+function equilibrium_solve!(ctsys::System; control = VoronoiFVM.NewtonControl(), psi0Values = electroNeutralSolutionBisection(ctsys))
+
+    set_contact_potentials!(ctsys, psi0Values)
+
+    return _equilibrium_solve_poisson!(ctsys; control, psi0Values)
 end
 
 """
-
 $(TYPEDSIGNATURES)
 
-Alternative base implementation of equilibrium_solve: poissonOnly = true
+Sets `params.bψEQ` for all outer contact boundaries (`OuterBoundaryModelType`) from the
+electroneutral potentials `psi0Values`:
 
+1. A contact next to a semiconductor region gets the value of this region.
+2. A contact next to an insulating region (e.g. air) gets the value of the contact it shares
+   grid nodes with, i.e. of its electrode.
 """
+function set_contact_potentials!(ctsys::System, psi0Values)
 
-function _equilibrium_solve_poisson!(ctsys; control, psi0Values, verbose)
+    grid = ctsys.fvmsys.grid
+    data = ctsys.fvmsys.physics.data
+    params = data.params
+
+    insulatingRegions = setdiff(params.regionsPoisson, params.regionsContinuity)
+
+    contacts = [ibreg for ibreg in 1:params.numberOfBoundaryRegions if data.boundaryType[ibreg] isa OuterBoundaryModelType]
+
+    bfaceregions = grid[BFaceRegions]
+    bfacenodes = grid[BFaceNodes]
+    region(ibreg) = grid[CellRegions][grid[ExtendableGrids.BFaceCells][1, findfirst(==(ibreg), bfaceregions)]]
+    nodes(ibreg) = Set(bfacenodes[:, bfaceregions .== ibreg])
+
+    # Set the equilibrium potential for contacts next to semiconductor regions (default ChargeTransport behavior)
+    for ibreg in contacts
+        if region(ibreg) ∉ insulatingRegions
+            params.bψEQ[ibreg] = psi0Values[region(ibreg)]
+        end
+    end
+
+    # Set the equilibrium potential for contacts next to insulating regions:
+    # collect them first ...
+    unset = Int[]
+    for ibreg in contacts
+        if region(ibreg) in insulatingRegions
+            push!(unset, ibreg)
+        end
+    end
+
+    # ... then let each one copy the value of a touching contact that already has a value.
+    # Repeat the sweep, since a contact may only be connected via other insulating contacts.
+    for _ in contacts
+        for ibreg in copy(unset)
+            for jbreg in contacts
+                if jbreg ∉ unset && !isdisjoint(nodes(ibreg), nodes(jbreg))
+                    params.bψEQ[ibreg] = params.bψEQ[jbreg]   # copy value of connected contact
+                    filter!(!=(ibreg), unset)                 # ibreg now has a value
+                    break                                     # one connected contact is enough
+                end
+            end
+        end
+    end
+    return
+end
+
+function _equilibrium_solve_poisson!(ctsys; control, psi0Values)
 
     grid = ctsys.fvmsys.grid
     data = ctsys.fvmsys.physics.data
     params = ctsys.fvmsys.physics.data.params
-    bnode = grid[BFaceNodes]
     ipsi = data.index_psi
     iphin = data.bulkRecombination.iphin # integer index of φ_n
     iphip = data.bulkRecombination.iphip # integer index of φ_p
-    (; k_B, q) = data.constants
 
     # We set zero voltage for each charge carrier at all outer boundaries for equilibrium calculations.
     for ibreg in grid[BFaceRegions]
         set_contact!(ctsys, ibreg, Δu = 0.0)
     end
 
-    #---------------------------------------------------------------------------------------
-    # This part is different to the other approach
-    #---------------------------------------------------------------------------------------
     insulatingRegions = setdiff(params.regionsPoisson, params.regionsContinuity)
 
     # doping per region
@@ -1636,22 +1205,8 @@ function _equilibrium_solve_poisson!(ctsys; control, psi0Values, verbose)
     sol.history = VoronoiFVM.history(eqsol) # keep solver history (timing) of the Poisson solve, otherwise lost here
     #---------------------------------------------------------------------------------------
 
-    # calculate equilibrium densities (especially needed for Schottky boundary conditions)
-    for icc in data.electricCarrierList
-        for ibreg in grid[BFaceRegions]
-            Ncc = params.bDensityOfStates[icc, ibreg]
-            Ecc = params.bBandEdgeEnergy[icc, ibreg]
-
-            eta = params.chargeNumbers[icc] / (k_B * params.temperature / q) * ((sol[icc, bnode[ibreg]] - sol[ipsi, bnode[ibreg]]) + Ecc / q)
-            params.bDensityEQ[icc, ibreg] = Ncc * data.F[icc](eta)
-        end
-    end
-
     # set now calculationType to OutOfEquilibrium for further calculations
     data.calculationType = OutOfEquilibrium
-
-    ## this flag is needed, when the user e.g. defines customized contactVoltageFunctions
-    data.generationComplete = true
 
     # save changes on fvmsys of VoronoiFVM likewise in ctsys.data
     ctsys.data = ctsys.fvmsys.physics.data
@@ -1659,32 +1214,6 @@ function _equilibrium_solve_poisson!(ctsys; control, psi0Values, verbose)
     return sol
 end
 
-###########################################################
-###########################################################
-
-"""
-Calculates current for time dependent problem.
-"""
-function get_current_val(ctsys, U, Uold, Δt)
-
-    ipsi = ctsys.fvmsys.physics.data.index_psi
-    factory = VoronoiFVM.TestFunctionFactory(ctsys.fvmsys)
-
-    # left outer boundary = 1; right outer boundary = 2 (caution with order)
-    tf = testfunction(factory, [1], [2])
-
-    IEdge = VoronoiFVM.integrate_∇TxFlux(ctsys.fvmsys, tf, U)
-    IEdgeOld = VoronoiFVM.integrate_∇TxFlux(ctsys.fvmsys, tf, Uold)
-
-    current = 0.0
-    for ii in 1:(length(IEdge) - 1)
-        current = current + IEdge[ii]
-    end
-
-    current = current + (IEdge[ipsi] - IEdgeOld[ipsi]) / Δt # last one corresponds to displacement current
-
-    return current
-end
 ###########################################################
 ###########################################################
 
@@ -1710,21 +1239,6 @@ function get_current_val(ctsys, U)
 
 end
 
-"""
-Method to calculate the integrated carrier densities.
-"""
-function integrated_density(ctsys; sol, icc, ireg)
-
-    saveType = deepcopy(ctsys.data.modelType)
-    ctsys.data.modelType = Transient
-
-    integral = ctsys.data.params.chargeNumbers[icc] * ChargeTransport.integrate(ctsys, storage!, sol)[icc, ireg] / ctsys.data.constants.q
-
-    ctsys.data.modelType = saveType
-
-    return integral
-end
-
 ###########################################################
 ###########################################################
 
@@ -1745,62 +1259,6 @@ function compute_open_circuit_voltage(bias::Array{Float64, 1}, IV::Array{Float64
 end
 
 
-"""
-
-$(TYPEDSIGNATURES)
-
-Compute the electro-neutral solution for the Boltzmann approximation.
-It is obtained by setting the left-hand side in
-the Poisson equation equal to zero and solving for ``\\psi``.
-The charge carriers may obey different statistics functions.
-Currently, this one is not well tested for the case of charge carriers beyond electrons and holes.
-"""
-# Umbenennung zu Bolzmann?
-function electroNeutralSolution(ctsys)
-
-    grid = ctsys.fvmsys.grid
-    data = ctsys.fvmsys.physics.data
-    (; k_B, q) = data.constants
-
-
-    params = data.params
-
-    if params.numberOfCarriers > 2
-        error("this method is currently only working for electrons and holes")
-    end
-
-    iphin = data.bulkRecombination.iphin # integer index of φ_n
-    iphip = data.bulkRecombination.iphip # integer index of φ_p
-
-    psi0Vector = zeros(num_nodes(grid))
-    psi0Values = zeros(num_cellregions(grid))
-    cellnodes = grid[CellNodes]
-    cellregions = grid[CellRegions]
-
-    for ireg in 1:num_cellregions(grid)
-
-        Ec = params.bandEdgeEnergy[iphin, ireg]
-        Ev = params.bandEdgeEnergy[iphip, ireg]
-        T = params.temperature
-        Nc = params.densityOfStates[iphin, ireg]
-        Nv = params.densityOfStates[iphip, ireg]
-        C = params.doping[iphin, ireg] - params.doping[iphip, ireg]       # N_D - N_A
-        Nintr = sqrt(Nc * Nv * exp((Ec - Ev) / (-k_B * T)))
-
-        psi0Values[ireg] = (Ec + Ev) / (2 * q) - 0.5 * (k_B * T / q) * log(Nc / Nv) + (k_B * T / q) * asinh(C / (2 * Nintr))
-
-    end
-
-    for icell in 1:size(cellnodes, 2)
-        for inode in 1:size(cellnodes, 1)
-            psi0Vector[cellnodes[inode, icell]] = psi0Values[cellregions[icell]]
-        end
-    end
-
-    return psi0Vector
-
-end
-
 ###########################################################
 ###########################################################
 """
@@ -1810,7 +1268,7 @@ $(TYPEDSIGNATURES)
 Compute the electro-neutral solution ``\\psi_0`` for electrons and holes with a bisection approach.
 In each cell region, the root of [`rhs_poisson_region`](@ref) (space charge density as a function of ``\\psi``)
 is determined by bisection on the interval ``[-2E_c^{\\max}/q, \\, 2E_c^{\\max}/q]``.
-In contrast to [`electroNeutralSolution`](@ref), which uses an analytic expression, this works for
+This works for
 arbitrary statistics functions `data.F`.
 
 Returns a vector with one value per grid node. Nodes shared by several cell regions (interfaces)
@@ -1889,7 +1347,6 @@ function rhs_poisson_region(ctsys, ireg, ψ)
 
             eta = params.chargeNumbers[icc] / (k_B * T) * (params.bandEdgeEnergy[icc, ireg] - q * ψ)  # compute eta without quasi Fermi potentials
 
-            #rhs = rhs - params.chargeNumbers[icc] * (params.doping[icc, ireg])  # subtract doping
             rhs = rhs + params.chargeNumbers[icc] * params.densityOfStates[icc, ireg] * data.F[icc](eta)  # add charge carrier
         end
     end

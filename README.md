@@ -24,7 +24,7 @@ Version 1.0.0 introduces several important changes to improve the package's usab
 
 - heterostructures
 - 1D, 2D and 3D simulations
-- stationary and transient simulations
+- stationary simulations
 - IV curves and scan protocols
 - an arbitrary amount of charge carriers may be added
 - thermodynamically consistent, physics preserving numerical methods

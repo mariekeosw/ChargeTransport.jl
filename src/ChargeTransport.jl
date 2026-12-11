@@ -6,17 +6,14 @@ using DocStringExtensions: DocStringExtensions, SIGNATURES, TYPEDEF,
     TYPEDFIELDS, TYPEDSIGNATURES
 # grid initializer
 using ExtendableGrids: ExtendableGrids, BFaceNodes, BFaceRegions, CellNodes,
-    CellRegions, Coordinates, ExtendableGrid,
-    NumBFaceRegions, NumCellRegions, append!, dim_space,
+    CellRegions, ExtendableGrid,
+    NumBFaceRegions, NumCellRegions,
     num_cellregions, num_nodes, subgrid
-using ExtendableGrids: TokenStream, gettoken, expecttoken
 using ForwardDiff: ForwardDiff
 # visualizer wrapper
-using GridVisualize: GridVisualize, GridVisualizer, reveal, scalarplot!
+using GridVisualize: GridVisualize
 # for interpolation of data
 using Interpolations: Interpolations, Gridded, Linear
-# for latex labels
-using LaTeXStrings: @L_str, LaTeXString
 # local units and constants
 using LessUnitful: @local_unitfactors, @ufac_str, @ph_str
 # printing
@@ -26,15 +23,8 @@ using Roots: Roots, find_zero
 # for using in computation of distribution functions
 using SpecialFunctions: erfc, erfcinv
 # PDE solver with a FVM spatial discretization
-using VoronoiFVM: VoronoiFVM, ContinuousQuantity, DiscontinuousQuantity,
-    TestFunctionFactory, boundary_dirichlet!, fbernoulli_pm, physics!,
-    unknown_indices, value
-
-# for internal data handling (naming "inspired" by DrWatson)
-# we do not export these functions
-datadir(args...) = joinpath(pkgdir(ChargeTransport), "data", args...)
-examplesdir(args...) = joinpath(pkgdir(ChargeTransport), "examples", args...)
-parametersdir(args...) = joinpath(pkgdir(ChargeTransport), "parameter_files", args...)
+using VoronoiFVM: VoronoiFVM, TestFunctionFactory, boundary_dirichlet!,
+    fbernoulli_pm, value
 
 # re-export LessUnitful macros
 export @local_unitfactors, @ufac_str, @ph_str
@@ -64,26 +54,19 @@ export QType
 export QFModelType, DiscontQF, ContQF
 
 export OuterBoundaryModelType, OuterBoundaryModelType, InterfaceModelType
-export OhmicContact, SchottkyContact, SchottkyBarrierLowering, MixedOhmicSchottkyContact
-export GateContact
-export InterfaceNone, InterfaceRecombination
+export OhmicContact
+export InterfaceNone
 
-export OhmicContactModelType, OhmicContactDirichlet, OhmicContactRobin
+export OhmicContactModelType, OhmicContactDirichlet
 
-export ModelType, Transient, Stationary
+export ModelType, Stationary
 
 export FluxApproximationType
 export ScharfetterGummel, ExcessChemicalPotential, DiffusionEnhanced, DiffusionEnhancedNew, DiffusionEnhancedModifiedDrift, GeneralizedSG
-export ScharfetterGummelGraded, ExcessChemicalPotentialGraded
 export ExcessChemicalPotentialDiffusive, ConcentrationGradient, DensityProduct
 
 export InEquilibrium, OutOfEquilibrium
 
-export GenerationModelType
-export GenerationNone, GenerationBeerLambert, GenerationUniform, GenerationUserDefined
-export LaserModelType, LaserModelOff, LaserModelOn
-export BarrierLoweringType
-export BarrierLoweringOn, BarrierLoweringOff
 ##################################################################
 
 include("ct_physics.jl")
@@ -92,17 +75,20 @@ export get_BEE, get_DOS, etaFunction, get_density
 export breaction!, bstorage!, reaction!, storage!, flux!
 export poisson_flux!, poisson_reaction!, poisson_breaction!
 export zeroVoltage
-export BeerLambert
 export storage!
-export reaction!, SRHRecombination!, RadiativeRecombination!, SRRecombination!, Photogeneration!
+export reaction!, SRHRecombination!, RadiativeRecombination!, SRRecombination!
 ##################################################################
 
 include("ct_system.jl")
+include("ct_plotting.jl")
 
-export Params, ParamsNodal, ParamsOptical, Data, System
+export plot_potentials!, plot_densities!, plot_fluxes!, plot_recombination!
+export figure_grids, figure_params, figure_params_recombination, figure_potential, figure_solution, figure_recombination, figure_densities, figure_IV, save_figure
+
+export Params, Data, System
 export BulkRecombination, set_bulk_recombination
+export QuantumWellRecombination, set_qw_recombination
 
-export enable_ionic_carrier!
 export enable_quantum_carrier!
 
 export equilibrium_solve!
@@ -113,38 +99,10 @@ export TestFunctionFactory, integrate, testfunction
 
 export gridplot
 
-export set_contact!
+export set_contact!, set_contact_potentials!
 export compute_open_circuit_voltage
-export electroNeutralSolution
 export electroNeutralSolutionBisection, rhs_poisson_region
-export show_params, show_paramsoptical, trap_density
-export get_current_val, charge_density, integrated_density
-
-##################################################################
-
-include("ct_plotting.jl")
-
-export set_plotting_labels
-export plot_densities, plot_energies, plot_doping, plot_electroNeutralSolutionBoltzmann
-export plot_solution, plot_IV
-export plot_densities!, plot_energies!, plot_doping!, plot_electroNeutralSolutionBoltzmann!
-export plot_solution!, plot_IV!
-#################################################################
-include("ct_io.jl")
-export read_diodat
-
-#################################################################
-
-# parameter set (add new sets to the list below)
-for parameter_set in [
-        :Params_Laser_simple,
-        :Params_MOSFET_Si,
-        :Params_PSC_PCBM_MAPI_Pedot,
-        :Params_PSC_TiO2_MAPI_spiro,
-        :Params_PSC_C60_TripleCation_PTAA,
-    ]
-    include(parametersdir("$(parameter_set).jl"))
-    @eval export $parameter_set
-end
+export show_params
+export get_current_val, charge_density
 
 end # module

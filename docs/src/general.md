@@ -13,13 +13,12 @@ the semiconductor drift-diffusion equations via the Voronoi finite volume method
 
 - heterostructures
 - 1D, 2D and 3D simulations
-- stationary and transient simulations
+- stationary simulations
 - IV curves and scan protocols
-- an arbitrary amount of charge carriers (electrons, heavy holes, light holes, ions, ...)
+- an arbitrary amount of charge carriers (electrons, holes, bound carriers, ...)
 - thermodynamically consistent, physics preserving numerical methods
 - different charge carrier statistics per species (Boltzmann, Blakemore, Fermi-Dirac)
 - Auger, radiative, Shockley-Read-Hall recombination
-- uniform and Beer-Lambert generation
 
 Installation and first steps
 ================================
@@ -30,24 +29,7 @@ julia> using Pkg
 julia> Pkg.add("ChargeTransport")
 ```
 
-We recommend have a look at the example files:
-
-```@contents
-Pages = [
-    "GaAs.md",
-    "PSC.md",
-    ]
-Depth = 2
-```
-
-You can load an example as follows
-
-```julia
-julia> include("Ex103_PSC.jl")
-julia> Ex103_PSC.main()
-julia> Ex103_PSC.main(plotting = true) # show plots
-```
-Since the examples are encapsulated into modules, you can load as many examples as you wish. If you would like to modify one of the examples, consider using [Revise.jl](https://github.com/timholy/Revise.jl) and `includet`.
+A step-by-step description of setting up a simulation can be found in the [GaAs p-i-n example](GaAs.md).
 
 Literature
 ===========

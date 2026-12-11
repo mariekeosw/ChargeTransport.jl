@@ -49,22 +49,6 @@ Abstract type for ohmic contacts as outer boundary model.
 abstract type OhmicContact  end
 
 
-"""
-Abstract type for schottky contacts as boundary model.
-"""
-abstract type SchottkyContact end
-
-"""
-Abstract type for a mixed Ohmic and Schottky boundary model,
-resulting in all Dirichlet type conditions for electrons, holes
-and the electric potential.
-"""
-abstract type MixedOhmicSchottkyContact end
-
-abstract type SchottkyBarrierLowering end
-
-abstract type GateContact end
-
 ############    inner boundary conditions     ############
 """
 $(TYPEDEF)
@@ -73,23 +57,17 @@ Abstract type for no interface model.
 abstract type InterfaceNone end
 
 
-"""
-$(TYPEDEF)
-Abstract type for surface recombination mechanisms.
-"""
-abstract type InterfaceRecombination end
-
 ##########################################################
 """
 Possible types of outer boundary model.
 """
-const OuterBoundaryModelType = Union{Type{OhmicContact}, Type{SchottkyContact}, Type{SchottkyBarrierLowering}, Type{MixedOhmicSchottkyContact}, Type{GateContact}}
+const OuterBoundaryModelType = Union{Type{OhmicContact}}
 
 
 """
 Possible Types of interface model (interior boundary conditions).
 """
-const InterfaceModelType = Union{Type{InterfaceNone}, Type{InterfaceRecombination}}
+const InterfaceModelType = Union{Type{InterfaceNone}}
 
 """
 Possible types of boundary models.
@@ -101,22 +79,13 @@ const BoundaryModelType = Union{OuterBoundaryModelType, InterfaceModelType}
 
 abstract type OhmicContactDirichlet end
 
-abstract type OhmicContactRobin  end
-
 """
 Possible mathematical types of ohmic contact boundary model.
 """
-const OhmicContactModelType = Union{Type{OhmicContactDirichlet}, Type{OhmicContactRobin}}
+const OhmicContactModelType = Union{Type{OhmicContactDirichlet}}
 
 ##########################################################
 ##########################################################
-"""
-$(TYPEDEF)
-Abstract type for transient simulations.
-"""
-abstract type Transient end
-
-
 """
 $(TYPEDEF)
 Abstract type for stationary simulations.
@@ -125,9 +94,9 @@ abstract type Stationary end
 
 ##########################################################
 """
-Possible types which indicate, if we consider stationary or transient problem.
+Possible types which indicate the model type (only stationary problems are supported).
 """
-const ModelType = Union{Type{Transient}, Type{Stationary}}
+const ModelType = Union{Type{Stationary}}
 
 ##########################################################
 ##########################################################
@@ -142,27 +111,11 @@ abstract type ScharfetterGummel end
 
 """
 $(TYPEDEF)
-Abstract type for Scharfetter-Gummel flux discretization for graded effective density of
-states and/or graded band-edge energies. This means, use this flux when at least one of these
-parameters is assumed to be space-dependent.
-"""
-abstract type ScharfetterGummelGraded end
-
-"""
-$(TYPEDEF)
 Abstract type for excess chemical potential flux discretization, check  Z. Yu, and R. Dutton,
 “SEDAN III – A one-dimensional device simulator”,
 http://www-tcad.stanford.edu/tcad/programs/sedan3.html, 1988.
 """
 abstract type ExcessChemicalPotential end
-
-"""
-$(TYPEDEF)
-Abstract type for excess chemical potential flux discretization for graded effective density
-of states and/or graded band-edge energies. This means, use this flux when at least one of
-these parameters is assumed to be space-dependent.
-"""
-abstract type ExcessChemicalPotentialGraded end
 
 """
 $(TYPEDEF)
@@ -195,7 +148,6 @@ Possible types of flux discretization schemes.
 const FluxApproximationType = Union{
     Type{ScharfetterGummel}, Type{ExcessChemicalPotential},
     Type{DiffusionEnhanced}, Type{DiffusionEnhancedNew}, Type{DiffusionEnhancedModifiedDrift}, Type{GeneralizedSG},
-    Type{ScharfetterGummelGraded}, Type{ExcessChemicalPotentialGraded},
 }
 
 ##########################################################
@@ -235,93 +187,3 @@ const SRHWithoutTrapsType = Union{Type{SRHStationary}, Type{SRHOff}}
 const SRHModelType = Union{SRHWithoutTrapsType}
 
 ##########################################################
-
-abstract type TrapCaptureEscape end
-abstract type NoTrap end
-
-##########################################################
-"""
-Data type for trap model
-"""
-const TrapModelType = Union{Type{TrapCaptureEscape}, Type{NoTrap}}
-
-##########################################################
-##########################################################
-
-"""
-$(TYPEDEF)
-Abstract type for uniform generation.
-"""
-abstract type GenerationUniform end
-
-
-"""
-$(TYPEDEF)
-Abstract type for Beer-Lambert generation. Note that this type is implemented, but
-not well tested yet.
-"""
-abstract type GenerationBeerLambert end
-
-
-"""
-$(TYPEDEF)
-Abstract type for no generation model.
-"""
-abstract type GenerationNone end
-
-"""
-$(TYPEDEF)
-Abstract type for user defined generation.
-"""
-abstract type GenerationUserDefined end
-
-##########################################################
-"""
-Possible types for generation model.
-"""
-const GenerationModelType = Union{
-    Type{GenerationUniform}, Type{GenerationBeerLambert},
-    Type{GenerationNone}, Type{GenerationUserDefined},
-}
-##########################################################
-##########################################################
-"""
-$(TYPEDEF)
-Abstract type for no laser model.
-"""
-abstract type LaserModelOff end
-
-"""
-$(TYPEDEF)
-Abstract type for usage of laser model.
-"""
-abstract type LaserModelOn end
-
-##########################################################
-"""
-Possible types for the laser model.
-"""
-const LaserModelType = Union{
-    Type{LaserModelOn}, Type{LaserModelOff},
-}
-##########################################################
-##########################################################
-
-"""
-$(TYPEDEF)
-Abstract type for the choice of Schottky barrier lowering as boundary conditions.
-"""
-abstract type BarrierLoweringOn end
-
-
-"""
-$(TYPEDEF)
-Abstract type for the neglection of Schottky barrier lowering as boundary conditions.
-"""
-abstract type BarrierLoweringOff end
-
-##########################################################
-"""
-Possible types for barrier lowering model.
-"""
-const BarrierLoweringType = Union{Type{BarrierLoweringOn}, Type{BarrierLoweringOff}}

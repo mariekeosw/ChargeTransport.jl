@@ -20,59 +20,10 @@ if talloc() > 0
     @warn "Disabling allocation checks due to julia issue #58634"
 end
 
-modname(fname) = splitext(basename(fname))[1]
-
 # Test functions
 include("test_units.jl")
-
-#
-# Include all Julia files in `testdir` whose name starts with `prefix`,
-# Each file `prefixModName.jl` must contain a module named
-# `prefixModName` which has a method test() returning true
-# or false depending on success.
-#
-function run_tests_from_directory(testdir, prefix)
-    println("Directory $(testdir):")
-    examples = modname.(readdir(testdir))
-    for example in examples
-        if length(example) >= length(prefix) && example[1:length(prefix)] == prefix
-            println("  $(example):")
-            path = joinpath(testdir, "$(example).jl")
-            @eval begin
-                include($path)
-                @test eval(Meta.parse("$($example).test()"))
-            end
-        end
-    end
-    return
-end
-
-function run_all_tests()
-    return @time begin
-
-        @testset "IO" begin
-            data = read_diodat(joinpath(@__DIR__, "data", "mosSave_dio.dat"))
-            @test length(data["DopingConcentration"]) == 993
-            @test length(data["BoronConcentration"]) == 993
-            @test length(data["PhosphorusConcentration"]) == 993
-        end
-
-
-        # @testset "Basictest" begin
-        #     run_tests_from_directory(@__DIR__,"test_")
-        # end
-        @testset "Examples" begin
-            run_tests_from_directory(joinpath(@__DIR__, "..", "examples"), "Ex")
-        end
-        @testset "PSC" begin
-            run_tests_from_directory(joinpath(@__DIR__, "..", "examples"), "PSC")
-        end
-    end
-end
-
+include("test_pin.jl")
 
 @testset "Aqua.jl" begin
     Aqua.test_all(ChargeTransport)
 end
-
-run_all_tests()
