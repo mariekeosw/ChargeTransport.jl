@@ -172,7 +172,8 @@ function _parameter_panel!(vis, pos, ctsys, regions, value, title)
     grids, funcs = _regionwise((ireg, nodes) -> fill(Float64(value(ireg)), length(nodes)), grid, regions)
     return GridVisualize.scalarplot!(
         vis[pos...], grids, grid, funcs;
-        clear = false, title, xlabel = "width [m]", ylabel = "height [m]", levels = 0, colorbarticks = 5, colorbar = :horizontal
+        clear = false, title, xlabel = "width [m]", ylabel = "height [m]", levels = 0, colorbarticks = 5, colorbar = :horizontal,
+        limits = _limits(reduce(vcat, funcs))
     )
 end
 
@@ -198,7 +199,7 @@ function figure_params(ctsys; Plotter)
     panel!((2, 1), rc, r -> params.mobility[n, r] / (cm^2 / (ufac"V" * ufac"s")), "Electron mobility [cm² V⁻¹ s⁻¹]")
     panel!((2, 2), rc, r -> params.mobility[h, r] / (cm^2 / (ufac"V" * ufac"s")), "Hole mobility [cm² V⁻¹ s⁻¹]")
     panel!((2, 3), rc, r -> _safelog10((params.doping[n, r] + params.doping[h, r]) * cm^3), "log10 doping (Nd or Na) [cm⁻³]")
-    panel!((2, 4), rp, r -> params.dielectricConstant[r], "Relative permittivity ε_r")  # exists in all Poisson regions
+    panel!((2, 4), rp, r -> params.dielectricConstant[r], "Dielectric permittivity ε_s")  # exists in all Poisson regions
     return vis
 end
 
@@ -223,6 +224,12 @@ function figure_params_recombination(ctsys; Plotter)
     panel!((2, 1), r -> _safelog10(params.recombinationRadiative[r] / (cm^3 / sec)), "log10 radiative coeff. [cm³ s⁻¹]")
     panel!((2, 2), r -> _safelog10(params.recombinationAuger[n, r] / (cm^6 / sec)), "log10 Auger coeff. C_n [cm⁶ s⁻¹]")
     panel!((2, 3), r -> _safelog10(params.recombinationAuger[h, r] / (cm^6 / sec)), "log10 Auger coeff. C_p [cm⁶ s⁻¹]")
+    if !isempty(s.qregions) # only defined in the quantum carrier regions
+        _parameter_panel!(
+            vis, (2, 4), ctsys, s.qregions, r -> _safelog10(params.recombinationRadiativeQuantum[r] / (cm^3 / sec)),
+            "log10 radiative coeff. bounded [cm³ s⁻¹]"
+        )
+    end
     return vis
 end
 

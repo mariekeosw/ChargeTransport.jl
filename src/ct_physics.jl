@@ -463,7 +463,7 @@ function addRecombinationQuantumCarriers!(f, u, node, data)
     kernel = 0.0
 
     if data.quantumWellRecombination.qw_recomb_radiative
-        kernel += params.recombinationRadiative[ireg]
+        kernel += params.recombinationRadiativeQuantum[ireg]
     end
 
     if data.quantumWellRecombination.qw_recomb_Auger

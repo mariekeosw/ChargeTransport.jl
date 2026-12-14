@@ -400,9 +400,14 @@ mutable struct Params
     dielectricConstant::Array{Float64, 1}
 
     """
-    A region dependent array for the radiative recombination rate.
+    A region dependent array for the radiative recombination rate of the free carriers.
     """
     recombinationRadiative::Array{Float64, 1}
+
+    """
+    A region dependent array for the radiative recombination rate of the bounded (quantum) carriers.
+    """
+    recombinationRadiativeQuantum::Array{Float64, 1}
 
     ###############################################################
     Params() = new() # standard constructor
@@ -482,6 +487,7 @@ function Params(numberOfRegions, numberOfBoundaryRegions, numberOfCarriers)
 
     params.dielectricConstant = ones(Float64, numberOfRegions)
     params.recombinationRadiative = zeros(Float64, numberOfRegions)
+    params.recombinationRadiativeQuantum = zeros(Float64, numberOfRegions)
 
     return params
 
