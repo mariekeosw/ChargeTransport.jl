@@ -158,6 +158,51 @@ function plot_recombination!(vis, ctsys, solution)
     return nothing
 end
 
+# recombination rates [cm⁻³ s⁻¹] of the bounded carriers per quantum region, same kernel as `addRecombinationQuantumCarriers!`
+function _recombination_quantum_regionwise(ctsys, solution)
+    data = ctsys.fvmsys.physics.data
+    params = data.params
+    (; q, k_B) = data.constants
+    s = _species(ctsys)
+    qw = data.quantumWellRecombination
+    unit = ufac"cm"^3 * ufac"s"
+
+    return _regionwise(ctsys.fvmsys.grid, s.qregions) do ireg, nodes
+        n = get_density(solution, ireg, ctsys, s.qn)
+        h = get_density(solution, ireg, ctsys, s.qp)
+        excess = n .* h .* (1 .- exp.(q .* (solution[s.qn, nodes] .- solution[s.qp, nodes]) ./ (k_B * params.temperature)))
+
+        τn, τp = params.recombinationSRHLifetime[s.qn, ireg], params.recombinationSRHLifetime[s.qp, ireg]
+        n0, p0 = params.recombinationSRHTrapDensity[s.qn, ireg], params.recombinationSRHTrapDensity[s.qp, ireg]
+
+        kernelRad = qw.qw_recomb_radiative ? params.recombinationRadiativeQuantum[ireg] : 0.0
+        kernelAuger = qw.qw_recomb_Auger ? params.recombinationAuger[s.qn, ireg] .* n .+ params.recombinationAuger[s.qp, ireg] .* h : zero(n)
+        kernelSRH = qw.qw_recomb_SRH == SRHStationary ? params.prefactor_SRH ./ (τp .* (n .+ n0) .+ τn .* (h .+ p0)) : zero(n)
+
+        return [(kernelRad .+ kernelAuger .+ kernelSRH) .* excess .* unit, kernelSRH .* excess .* unit, kernelRad .* excess .* unit, kernelAuger .* excess .* unit]
+    end
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+log10 |R| of the total, SRH, radiative and Auger recombination rate [cm⁻³ s⁻¹] of the bounded carriers in the 2x2 panels of `vis`.
+The panels are zoomed to the quantum regions, i.e. height and width are not to scale.
+"""
+function plot_recombination_quantum!(vis, ctsys, solution)
+    qgrid = ExtendableGrids.subgrid(ctsys.fvmsys.grid, _species(ctsys).qregions)
+    grids, rates = _recombination_quantum_regionwise(ctsys, solution)  # per region: [total, SRH, radiative, Auger]
+    panels = (((1, 1), 1, "total"), ((1, 2), 2, "SRH"), ((2, 1), 3, "radiative"), ((2, 2), 4, "Auger"))
+    for (pos, k, name) in panels
+        funcs = [log10.(abs.(r[k]) .+ eps()) for r in rates]
+        GridVisualize.scalarplot!(
+            vis[pos...], grids, qgrid, funcs;
+            plot_kw_2D..., title = "Solution: log10 |R| $name bounded [cm⁻³ s⁻¹]", limits = _limits(reduce(vcat, funcs))
+        )
+    end
+    return nothing
+end
+
 ##########################################################
 # Figures
 ##########################################################
@@ -189,7 +234,7 @@ function figure_params(ctsys; Plotter)
     n, h = s.n, s.p
     rc, rp = params.regionsContinuity, params.regionsPoisson
     cm, eV = ufac"cm", ufac"eV"
-    vis = GridVisualize.GridVisualizer(; Plotter, layout = (2, 4), resolution = (2500, 1000))
+    vis = GridVisualize.GridVisualizer(; Plotter, layout = (2, 4), resolution = (2500, 1000), levels = 0, colorbarticks = 10)
     panel!(pos, regions, value, title) = _parameter_panel!(vis, pos, ctsys, regions, value, title)
 
     panel!((1, 1), rc, r -> _safelog10(params.densityOfStates[n, r] * cm^3), "log10 DoS electrons N_c [cm⁻³]")
@@ -214,7 +259,7 @@ function figure_params_recombination(ctsys; Plotter)
     n, h = s.n, s.p
     rc = params.regionsContinuity
     cm, ns, sec = ufac"cm", ufac"ns", ufac"s"
-    vis = GridVisualize.GridVisualizer(; Plotter, layout = (2, 4), resolution = (4000, 1000))
+    vis = GridVisualize.GridVisualizer(; Plotter, layout = (2, 4), resolution = (4000, 1000), levels = 0, colorbarticks = 10)
     panel!(pos, value, title) = _parameter_panel!(vis, pos, ctsys, rc, value, title)
 
     panel!((1, 1), r -> params.recombinationSRHLifetime[n, r] / ns, "SRH lifetime τ_n [ns]")
@@ -277,6 +322,17 @@ Bulk recombination rates.
 function figure_recombination(ctsys, solution; Plotter)
     vis = GridVisualize.GridVisualizer(; Plotter, layout = (2, 2), resolution = (1700, 1000))
     plot_recombination!(vis, ctsys, solution)
+    return vis
+end
+
+"""
+$(TYPEDSIGNATURES)
+
+Recombination rates of the bounded (quantum) carriers, zoomed to the quantum regions.
+"""
+function figure_recombination_quantum(ctsys, solution; Plotter)
+    vis = GridVisualize.GridVisualizer(; Plotter, layout = (2, 2), resolution = (1700, 1000))
+    plot_recombination_quantum!(vis, ctsys, solution)
     return vis
 end
 

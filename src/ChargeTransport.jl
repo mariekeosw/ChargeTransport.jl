@@ -62,7 +62,7 @@ export OhmicContactModelType, OhmicContactDirichlet
 export ModelType, Stationary
 
 export FluxApproximationType
-export ScharfetterGummel, ExcessChemicalPotential, DiffusionEnhanced, DiffusionEnhancedNew, DiffusionEnhancedModifiedDrift, GeneralizedSG
+export ScharfetterGummel, ExcessChemicalPotential, DiffusionEnhanced, DiffusionEnhancedModifiedDrift, GeneralizedSG
 export ExcessChemicalPotentialDiffusive, ConcentrationGradient, DensityProduct
 
 export InEquilibrium, OutOfEquilibrium
@@ -83,7 +83,7 @@ include("ct_system.jl")
 include("ct_plotting.jl")
 
 export plot_potentials!, plot_densities!, plot_fluxes!, plot_recombination!
-export figure_grids, figure_params, figure_params_recombination, figure_potential, figure_solution, figure_recombination, figure_densities, figure_IV, save_figure
+export figure_grids, figure_params, figure_params_recombination, figure_potential, figure_solution, figure_recombination, figure_recombination_quantum, figure_densities, figure_IV, save_figure
 
 export Params, Data, System
 export BulkRecombination, set_bulk_recombination

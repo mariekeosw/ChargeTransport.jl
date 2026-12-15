@@ -490,13 +490,15 @@ end
 
 # capture of free carriers into the QW (escape is the negative part)
 # free ↔ bound pairing via equal charge number (e.g. 1↔3, 2↔4)
+# this is the simple approach by Hans (without blocking term)
+# with blocking terms would also be nice to test, two options (especially when densities (?) are very high)
 function addCaptureEscapeQuantumCarriers!(f, u, node, data)
 
     (; q, k_B) = data.constants
     params = data.params
     T = params.temperature
 
-    τ_cap = 1.0e-12  # s, capture time (later: data.params field)
+    τ_cap = params.captureTime
 
     for iicc in data.quantumCarrierList                 # bounded electrons and holes
 
@@ -892,44 +894,11 @@ function ExcessChemicalPotentialDiffusive(f, u, edge, data)
     return
 end
 
-# The diffusion enhanced scheme by Bessemoulin-Chatard. Currently, the Pietra-Jüngel scheme
-# is used for the regularization of the removable singularity. This also works for
-# space-dependent band-edge energy, but not for space-dependent effective DOS.
-function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{DiffusionEnhanced})
-
-    params = data.params
-
-    icc = data.chargeCarrierList[icc]
-    ipsi = data.index_psi
-    nodek = edge.node[1]   # left node
-    nodel = edge.node[2]   # right node
-    ireg = edge.region
-    (; k_B, q) = data.constants
-
-
-    dpsi = u[ipsi, 2] - u[ipsi, 1]
-
-    etak, etal = etaFunction!(u, edge, data, icc) # calls etaFunction!(u, edge::VoronoiFVM.Edge, data, icc)
-
-    if abs(etal - etak) < 1.0e-12 # TODO 1.0e-5?? regularization idea coming from Pietra-Jüngel scheme, second order taylor exp?
-        gk = exp(etak) / data.F[icc](etak) # arithmetischen mean etal, etak; F/F'(\eta)
-        gl = exp(etal) / data.F[icc](etal)
-        g = 0.5 * (gk + gl)
-    else
-        g = (etal - etak) / (log(data.F[icc](etal)) - log(data.F[icc](etak)))
-    end
-
-    j0 = (k_B * params.temperature / q) * params.mobility[icc, ireg] * g
-
-    bp, bm = fbernoulli_pm(params.chargeNumbers[icc] * (dpsi * q) / (k_B * params.temperature * g))
-    ncck, nccl = get_density!(u, edge, data, icc)
-
-    f[icc] = - params.chargeNumbers[icc] * q * j0 * (bm * nccl - bp * ncck)
-
-    return
-
-end
-
+# Diagnostics: number of calls of the DiffusionEnhanced flux per branch for the computation of g.
+# rows: 1 = regularized (if), 2 = regular (else); columns: carrier (at most 4)
+# Bounded (quantum) carriers are only counted in the regions where they exist.
+# Reset with fill!(DE_branch_count, 0). Not thread safe, i.e. only for serial assembly.
+const DE_branch_count = zeros(Int, 2, 4)
 
 """
 $(TYPEDSIGNATURES)
@@ -951,7 +920,7 @@ For ``|\\eta_{\\alpha;l} - \\eta_{\\alpha;k}| < 10^{-5}``, the removable singula
 This works for a space-dependent band-edge energy, but not for a space-dependent effective DOS.
 The factor ``1/h_{k,l}`` is not included here; VoronoiFVM applies it through the edge factor.
 """
-function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{DiffusionEnhancedNew})
+function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{DiffusionEnhanced})
 
     params = data.params
 
@@ -971,7 +940,13 @@ function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{DiffusionEnhancedNew})
     Fk = data.F[icc](etak)
     Fl = data.F[icc](etal)
 
+    # the flux is also called for quantum carriers outside their regions, do not count these calls
+    count_call = all(qc -> qc.quantumCarrier != icc || ireg ∈ qc.regions, data.quantumCarrierList)
+
+    # alternative approach: arithmetic mean of eta
+    # but: if case is rarely used (see counter logic)
     if abs(etal - etak) < 1.0e-5
+        count_call && (DE_branch_count[1, icc] += 1)
         # derivatives F'(eta): ForwardDiff by default, F_{k-1} for the MacLeod Fermi-Dirac integrals
         dFk = derivativeStatistics(data.F[icc], etak)
         dFl = derivativeStatistics(data.F[icc], etal)
@@ -981,6 +956,7 @@ function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{DiffusionEnhancedNew})
         gl = Fl / dFl
         g = 0.5 * (gk + gl)
     else
+        count_call && (DE_branch_count[2, icc] += 1)
         g = (etal - etak) / log(Fl / Fk) # saves one log evaluation
     end
 

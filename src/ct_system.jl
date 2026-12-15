@@ -270,6 +270,11 @@ mutable struct Params
     """
     prefactor_SRH::Float64
 
+    """
+    Capture time of free carriers into the bounded (quantum) states, in seconds.
+    """
+    captureTime::Float64
+
 
     ###############################################################
     ####              number of boundary regions               ####
@@ -439,6 +444,7 @@ function Params(numberOfRegions, numberOfBoundaryRegions, numberOfCarriers)
     params.temperature = 300 * K
     params.γ = 0.27                 # parameter for Blakemore statistics
     params.prefactor_SRH = 1.0
+    params.captureTime = 10.0e-12 * s
 
     ###############################################################
     ####              number of boundary regions               ####
