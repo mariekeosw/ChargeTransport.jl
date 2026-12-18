@@ -4,6 +4,42 @@
 """
 $(TYPEDSIGNATURES)
 
+The statistics function ``\\mathcal{F}_\\alpha(\\eta)`` of carrier `icc` at the grid node `inode`.
+
+During assembly ``\\eta`` is a `ForwardDiff.Dual`. Then ``\\mathcal{F}`` and ``\\mathcal{F}'`` are
+computed once, stored in `data.statisticsCache` and combined by the chain rule. A stored entry
+is reused only if it belongs to exactly the same value of ``\\eta``, hence it does not have to be
+invalidated between Newton iterations. It has to be reset if `data.F` is changed
+(done at the start of each `solve`). Not thread safe, i.e. only for serial assembly.
+"""
+@inline function cachedStatistics(data, icc, inode, eta::ForwardDiff.Dual{T, Float64}) where {T}
+    cache = data.statisticsCache
+    i = carrierIndex(icc)
+    x = ForwardDiff.value(eta)
+    if cache[1, i, inode] != x # also true for an empty entry (NaN)
+        F = data.F[icc]
+        cache[2, i, inode] = F(x)
+        cache[3, i, inode] = derivativeStatistics(F, x)
+        cache[1, i, inode] = x
+    end
+    return ForwardDiff.Dual{T}(cache[2, i, inode], cache[3, i, inode] * ForwardDiff.partials(eta))
+end
+
+# all other number types (e.g. postprocessing with Float64) are not cached
+@inline cachedStatistics(data, icc, inode, eta) = data.F[icc](eta)
+
+reset_statistics_cache!(data) = fill!(data.statisticsCache, NaN)
+
+# charge carriers are given as integers or as VoronoiFVM quantities
+carrierIndex(icc::Integer) = icc
+carrierIndex(icc::VoronoiFVM.AbstractQuantity) = icc.id
+
+##########################################################
+##########################################################
+
+"""
+$(TYPEDSIGNATURES)
+
 Defining locally the effective DOS for interior nodes (analogously for boundary nodes and edges).
 """
 function get_DOS!(icc::QType, node::VoronoiFVM.Node, data)
@@ -182,7 +218,7 @@ function get_density!(u, node::VoronoiFVM.Node, data, icc)
     Ncc = data.tempDOS1[icc]
     eta = etaFunction!(u, node, data, icc) # calls etaFunction!(u,node::VoronoiFVM.Node,data,icc)
 
-    return Ncc * data.F[icc](eta)
+    return Ncc * cachedStatistics(data, icc, node.index, eta)
 
 end
 
@@ -200,7 +236,7 @@ function get_density!(u, bnode::VoronoiFVM.BNode, data, icc)
     Ncc = data.tempDOS1[icc]
     eta = etaFunction!(u, bnode, data, icc) # calls etaFunction!(u,node::VoronoiFVM.BNode,data,icc)
 
-    return Ncc * data.F[icc](eta)
+    return Ncc * cachedStatistics(data, icc, bnode.index, eta)
 
 end
 
@@ -221,7 +257,7 @@ function get_density!(u, edge::VoronoiFVM.Edge, data, icc)
 
     eta1, eta2 = etaFunction!(u, edge, data, icc) # calls etaFunction!(u, edge::VoronoiFVM.Edge, data, icc)
 
-    return Ncc1 * data.F[icc](eta1), Ncc2 * data.F[icc](eta2)
+    return Ncc1 * cachedStatistics(data, icc, edge.node[1], eta1), Ncc2 * cachedStatistics(data, icc, edge.node[2], eta2)
 
 end
 
@@ -541,7 +577,7 @@ function poisson_reaction!(f, u, node, data)
             get_BEE!(icc, node, data) # band edge energies
 
             eta = params.chargeNumbers[icc] / (k_B * T) * (data.tempBEE1[icc] - q * u[1])
-            ncc = data.tempDOS1[icc] * data.F[icc](eta)
+            ncc = data.tempDOS1[icc] * cachedStatistics(data, icc, node.index, eta)
 
             # φ = 0 in equilibrium, u[1] = ψ (index_psi would be 3 in the full system)
             f[1] = f[1] - params.chargeNumbers[icc] * params.doping[icc, node.region]
@@ -557,7 +593,7 @@ function poisson_reaction!(f, u, node, data)
                 get_BEE!(icc, node, data) # band edge energies
 
                 eta = params.chargeNumbers[icc] / (k_B * T) * (data.tempBEE1[icc] - q * u[1])
-                ncc = data.tempDOS1[icc] * data.F[icc](eta)
+                ncc = data.tempDOS1[icc] * cachedStatistics(data, icc, node.index, eta)
 
                 # φ = 0 in equilibrium, u[1] = ψ (index_psi would be 3 in the full system)
                 f[1] = f[1] - params.chargeNumbers[icc] * params.doping[icc, node.region] # subtract doping
@@ -834,7 +870,7 @@ function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{ExcessChemicalPotentia
 
     etak, etal = etaFunction!(u, edge, data, icc)
 
-    Q = params.chargeNumbers[icc] * ((dpsi * q) / (k_B * params.temperature)) + (etal - etak) - log(data.F[icc](etal)) + log(data.F[icc](etak))
+    Q = params.chargeNumbers[icc] * ((dpsi * q) / (k_B * params.temperature)) + (etal - etak) - log(cachedStatistics(data, icc, edge.node[2], etal)) + log(cachedStatistics(data, icc, edge.node[1], etak))
     bp, bm = fbernoulli_pm(Q)
 
     ncck, nccl = get_density!(u, edge, data, icc)
@@ -882,7 +918,7 @@ function ExcessChemicalPotentialDiffusive(f, u, edge, data)
 
         etak, etal = etaFunction!(u, edge, data, icc)
 
-        Q = params.chargeNumbers[icc] * 0.0 + (etal - etak) - log(data.F[icc](etal)) + log(data.F[icc](etak))
+        Q = params.chargeNumbers[icc] * 0.0 + (etal - etak) - log(cachedStatistics(data, icc, edge.node[2], etal)) + log(cachedStatistics(data, icc, edge.node[1], etak))
         bp, bm = fbernoulli_pm(Q)
 
         ncck, nccl = get_density!(u, edge, data, icc)
@@ -893,12 +929,6 @@ function ExcessChemicalPotentialDiffusive(f, u, edge, data)
 
     return
 end
-
-# Diagnostics: number of calls of the DiffusionEnhanced flux per branch for the computation of g.
-# rows: 1 = regularized (if), 2 = regular (else); columns: carrier (at most 4)
-# Bounded (quantum) carriers are only counted in the regions where they exist.
-# Reset with fill!(DE_branch_count, 0). Not thread safe, i.e. only for serial assembly.
-const DE_branch_count = zeros(Int, 2, 4)
 
 """
 $(TYPEDSIGNATURES)
@@ -937,16 +967,12 @@ function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{DiffusionEnhanced})
     etak, etal = etaFunction!(u, edge, data, icc) # calls etaFunction!(u, edge::VoronoiFVM.Edge, data, icc)
 
     # evaluate statistics function once per node
-    Fk = data.F[icc](etak)
-    Fl = data.F[icc](etal)
-
-    # the flux is also called for quantum carriers outside their regions, do not count these calls
-    count_call = all(qc -> qc.quantumCarrier != icc || ireg ∈ qc.regions, data.quantumCarrierList)
+    Fk = cachedStatistics(data, icc, edge.node[1], etak)
+    Fl = cachedStatistics(data, icc, edge.node[2], etal)
 
     # alternative approach: arithmetic mean of eta
-    # but: if case is rarely used (see counter logic)
+    # but: if case is rarely used
     if abs(etal - etak) < 1.0e-5
-        count_call && (DE_branch_count[1, icc] += 1)
         # derivatives F'(eta): ForwardDiff by default, F_{k-1} for the MacLeod Fermi-Dirac integrals
         dFk = derivativeStatistics(data.F[icc], etak)
         dFl = derivativeStatistics(data.F[icc], etal)
@@ -956,7 +982,6 @@ function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{DiffusionEnhanced})
         gl = Fl / dFl
         g = 0.5 * (gk + gl)
     else
-        count_call && (DE_branch_count[2, icc] += 1)
         g = (etal - etak) / log(Fl / Fk) # saves one log evaluation
     end
 
@@ -993,12 +1018,12 @@ function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{DiffusionEnhancedModif
 
     etak, etal = etaFunction!(u, edge, data, icc) # calls etaFunction!(u, edge::VoronoiFVM.Edge, data, icc)
 
-    if abs(log(data.F[icc](etal)) - log(data.F[icc](etak))) < 1.0e-12 # regularization idea coming from Pietra-Jüngel scheme
-        gk = exp(etak) / data.F[icc](etak)
-        gl = exp(etal) / data.F[icc](etal)
+    if abs(log(cachedStatistics(data, icc, edge.node[2], etal)) - log(cachedStatistics(data, icc, edge.node[1], etak))) < 1.0e-12 # regularization idea coming from Pietra-Jüngel scheme
+        gk = exp(etak) / cachedStatistics(data, icc, edge.node[1], etak)
+        gl = exp(etal) / cachedStatistics(data, icc, edge.node[2], etal)
         g = 0.5 * (gk + gl)
     else
-        g = (etal - etak) / (log(data.F[icc](etal)) - log(data.F[icc](etak)))
+        g = (etal - etak) / (log(cachedStatistics(data, icc, edge.node[2], etal)) - log(cachedStatistics(data, icc, edge.node[1], etak)))
     end
 
     j0 = (k_B * params.temperature / q) * params.mobility[icc, ireg]
@@ -1040,7 +1065,7 @@ function chargeCarrierFlux!(f, u, edge, data, icc, ::Type{GeneralizedSG})
     etak, etal = etaFunction!(u, edge, data, icc)
 
     # use Sedan flux as starting guess
-    Q = params.chargeNumbers[icc] * ((dpsi * q) / (k_B * params.temperature)) + (etal - etak) - log(data.F[icc](etal)) + log(data.F[icc](etak))
+    Q = params.chargeNumbers[icc] * ((dpsi * q) / (k_B * params.temperature)) + (etal - etak) - log(cachedStatistics(data, icc, edge.node[2], etal)) + log(cachedStatistics(data, icc, edge.node[1], etak))
     bp, bm = fbernoulli_pm(Q)
     ncck, nccl = get_density!(u, edge, data, icc)
 

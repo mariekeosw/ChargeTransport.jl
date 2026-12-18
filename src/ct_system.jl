@@ -548,6 +548,12 @@ mutable struct Data{
     F::Array{TFuncs, 1}
 
     """
+    Cache for the statistics functions during assembly, see `cachedStatistics`. For each
+    carrier and node it stores ``\\eta``, ``\\mathcal{F}(\\eta)`` and ``\\mathcal{F}'(\\eta)``.
+    """
+    statisticsCache::Array{Float64, 3}
+
+    """
     A datatype containing the information, whether at least on quasi Fermi potential is
     assumed to be continuous or discontinuous.
     """
@@ -735,6 +741,7 @@ function Data(
     # options: Boltzmann, FermiDiracOneHalfBednarczyk,
     #          FermiDiracOneHalfTeSCA FermiDiracMinusOne, Blakemore
     data.F = TFuncs[ Boltzmann for i in 1:numberOfCarriers]
+    data.statisticsCache = fill(NaN, 3, numberOfCarriers, num_nodes(grid))
     data.qFModel = ContQF
 
     data.regionVolumes = zeros(numberOfRegions)
@@ -1054,7 +1061,10 @@ enable_boundary_species!(ctsys::System, ispecies, regions) = VoronoiFVM.enable_b
 
 unknowns(ctsys::System) = VoronoiFVM.unknowns(ctsys.fvmsys)
 
-solve(ctsys::System; kwargs...) = VoronoiFVM.solve(ctsys.fvmsys; kwargs...)
+function solve(ctsys::System; kwargs...)
+    reset_statistics_cache!(ctsys.data) # data.F may have changed since the last solve
+    return VoronoiFVM.solve(ctsys.fvmsys; kwargs...)
+end
 
 VoronoiFVM.TestFunctionFactory(ctsys::System) = VoronoiFVM.TestFunctionFactory(ctsys.fvmsys)
 integrate(ctsys::System, tf, solution) = VoronoiFVM.integrate(ctsys.fvmsys, tf, solution)
@@ -1209,6 +1219,7 @@ function _equilibrium_solve_poisson!(ctsys; control, psi0Values)
     inival[1, :] .= psi0Vector # this initial estimate is particularly well-suited for heavily doped regions
 
     # Solution for the small system
+    reset_statistics_cache!(ctsys.data)
     eqsol = VoronoiFVM.solve(eqsys; inival = inival, control = control)
 
     # Extend the solution to the full 3N system
